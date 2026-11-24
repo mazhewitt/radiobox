@@ -10,6 +10,20 @@ A gap is a `test-gap` row whose scenario still exists and is not yet proven: it
 has no ledger row, or the link stage called it `partial` (a tag may exist for the
 part that is tested). Later runs override earlier ones for the same scenario.
 
+Two further kinds of scenario are listed as gaps, because nothing proves them
+either (added 2026-11-24, when the classify-stage gaps ran out and these were
+found to be in no list):
+
+- **corrected**: a run's adjudicator judged the spec text wrong and the text was
+  rewritten to match the code (a `spec-wrong` row in a verdicts.json, not
+  confidently refuted, and not named in PARKED.md or followup 06, which hold the
+  ones that were not applied). No test has been checked against the new text.
+- **never assessed**: the scenario is in no run file at all (added or renamed
+  after the passes).
+
+Both are graded minor without having been graded: the grade here only orders
+the list.
+
 Scenarios listed in SET-ASIDE.tsv (scenario id, kind, date, why; tab-separated)
 are left out of the work list and shown in a closing "Set aside" section: an
 attempt to write the test showed the scenario cannot be proven offline, or that
@@ -42,6 +56,57 @@ def read_set_aside(scenarios, linked):
     return rows
 
 
+def extra_gaps(scenarios, linked, set_aside, gaps):
+    """Corrected and never-assessed scenarios that nothing proves (see the docstring)."""
+    not_applied = (HERE / "PARKED.md").read_text() + (
+        ROOT / ".scratch/spec-trace-followups/06-corrections-to-make-inside-web-query-skill.md"
+    ).read_text()
+    seen, corrected = set(), {}
+    for path in sorted((HERE / "runs").glob("*/*/chunk-*/*.json")):
+        run = path.parts[-4]
+        try:
+            rows = json.loads(path.read_text()).get("rows", [])
+        except (ValueError, AttributeError):
+            continue
+        for row in rows:
+            sid = row.get("scenario_id") if isinstance(row, dict) else None
+            if not sid:
+                continue
+            seen.add(sid)
+            if path.name != "verdicts.json":
+                continue
+            ref = row.get("refutation") or {}
+            applied = (row.get("verdict") == "spec-wrong"
+                       and not (ref.get("stance") == "disagrees" and ref.get("confident"))
+                       and sid.split("/", 1)[1] not in not_applied)
+            if applied:
+                corrected[sid] = (run, row)
+            else:
+                corrected.pop(sid, None)
+    out = {}
+    for sid in scenarios:
+        if sid in linked or sid in set_aside or sid in gaps:
+            continue
+        if sid in corrected:
+            run, row = corrected[sid]
+            out[sid] = (run, {
+                "grade": "minor", "_untested": True, "code": [],
+                "unproven": "Corrected scenario: no test has been checked against the corrected text",
+                "test_surface": "(not assessed: a dedicated test file named for the behaviour)",
+                "reason": "The spec text was corrected to match the code. The adjudicator's reasoning, "
+                          "which names the code: " + " ".join(str(row.get("reasoning", "")).split()),
+            })
+        elif sid not in seen:
+            out[sid] = ("none", {
+                "grade": "minor", "_untested": True, "code": [],
+                "unproven": "Never assessed: the scenario is in no run file (added or renamed after the passes)",
+                "test_surface": "(not assessed: a dedicated test file named for the behaviour)",
+                "reason": "Not assessed. Find the code from the scenario text; if an honest test is red "
+                          "on unchanged code, it is an out-trade.",
+            })
+    return out
+
+
 def main():
     scenarios = core.scenario_index(core.load_specs(ROOT))
     linked = {r.scenario_id for r in core.read_ledger(ROOT)}
@@ -60,6 +125,8 @@ def main():
             if sid not in scenarios or sid in linked or sid in set_aside:
                 continue
             gaps[sid] = (run, row)
+
+    gaps.update(extra_gaps(scenarios, linked, set_aside, gaps))
 
     by_cap = collections.defaultdict(list)
     for sid, (run, row) in gaps.items():
@@ -97,7 +164,7 @@ def main():
                            + (f". {row['unproven']}" if row.get("unproven") else ""))
             else:
                 out.append(f"  - Unproven: {row.get('unproven') or 'see the reason below'}")
-            out.append(f"  - Implemented at: {code}")
+            out.append(f"  - Implemented at: {code or '(not listed: see the reason below)'}")
             out.append(f"  - Test goes in: {row.get('test_surface', '')}")
             out.append(f"  - Why it is a gap, not an out-trade: {row.get('reason', '')} (run `{run}`)")
         out.append("")

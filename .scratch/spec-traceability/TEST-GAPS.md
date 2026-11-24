@@ -9,39 +9,852 @@ fails on unchanged code means the row was really an out-trade: stop, do not
 bend the test, and send the scenario back to adjudication
 (`01-out-trade-adjudication.md`, Step 4b).
 
-Total: 4 gaps, 0 major. Set aside: 102 (listed at the end).
+Total: 148 gaps, 0 major. Set aside: 102 (listed at the end).
 
-## voice-timers (1 gaps, 0 major, of which 0 have no test at all)
+## activations-buffer (1 gaps, 0 major, of which 0 have no test at all)
 
-- **minor** `voice-timers/stop-with-no-chime-stops-the-radio-as-today`
-  - Unproven: radio stop dispatched and timer state unaffected
-  - Implemented at: `crates/radiobox-orchestrator/src/skills/shared.rs:61`
-  - Test goes in: existing playback stop tests in tests/ with chime inactive
-  - Why it is a gap, not an out-trade: With no chime active chime_override_for_stop returns None, so the normal playback stop path runs; timers untouched. (run `run3-remaining-user-facing`)
+- **minor** `activations-buffer/maths-convert-record-carries-from-to-units`
+  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: The S6 change defined `cup` as the canonical unit id and `cups` only as an accepted alias. The code canonicalises to "cup" and a test in the same commit asserts it. A to_unit of "cups" contradicts the change's own unit table, so the scenario was never true as written. Unit ids in the record are canonical by design, so the code is right and the scenario's expected value is stale. (run `run5-infra-b`)
 
-## wake-word-loop (1 gaps, 0 major, of which 0 have no test at all)
+## asr-server (2 gaps, 0 major, of which 0 have no test at all)
 
-- **minor** `wake-word-loop/tick-is-sonically-distinct-from-the-boop`
-  - Unproven: descending tick contour and rising boop contour
-  - Implemented at: `sounds/canned/tick.wav:1`, `sounds/canned/boop.wav:1`
-  - Test goes in: extend the satellite canned-asset test with a zero-crossing contour check on tick and boop
-  - Why it is a gap, not an out-trade: Committed tick is 0.12 s with a visibly falling zero-crossing frequency; boop is 0.4 s. (run `run1-core-voice`)
+- **minor** `asr-server/ansible-deploy-is-idempotent-and-verifies-the-listener`
+  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: Two deliberate commits set and then raised the port wait to absorb the cold kernel compile (180 s in e1126d0e, 300 s in d762e325, with the reason in the commit message). The spec's own cold-start scenario names 300 s in this exact file. The '10 seconds' line comes from the original change delta and was never implemented. A 10 s wait could not meet the spec's own 240 s cold-start allowance, so the code's 300 s is the intended behaviour. The rest of the scenario (idempotency, bootout/bootstrap only on change, changed=0 on rerun) is unaffected. (run `run5-infra-b`)
+- **minor** `asr-server/upgrade-swaps-binary-cleanly-with-a-brief-surfaced-gap`
+  - Unproven: the whole scenario (no test found). Never assessed: the scenario is in no run file (added or renamed after the passes)
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: Not assessed. Find the code from the scenario text; if an honest test is red on unchanged code, it is an out-trade. (run `none`)
 
-## waste-collection-schedule (1 gaps, 0 major, of which 0 have no test at all)
+## audio-duck-on-wake (1 gaps, 0 major, of which 0 have no test at all)
 
-- **minor** `waste-collection-schedule/karton-past-end-of-year`
-  - Unproven: Karton-specific prose at 2027-01-05
-  - Implemented at: `crates/radiobox-orchestrator/src/skills/waste_collection/format.rs:148`, `crates/radiobox-orchestrator/src/waste_schedule.rs:685`
-  - Test goes in: waste_collection/render_tests.rs
-  - Why it is a gap, not an out-trade: Same render path for all municipal streams; tests cover Papier prose and Karton error struct. (run `run3-remaining-user-facing`)
+- **minor** `audio-duck-on-wake/chime-attenuation-is-restored-after-the-listening-window-completes`
+  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: The restore-to-audible outcome holds only on the sounddevice backend (rollback path). On pw-play, the production backend since the PipeWire cutover, the duck kills the chime and the restore is a no-op. The 2026-06-09 commit and the archived pipewire-airplay-zones task 3.3 record this as a deliberate choice: pw-play shares the aplay slot and a barge-in duck becomes a silence. The spec's own aplay scenario already describes that no-op restore. The scenario is stale because it was never scoped to the sounddevice backend and the PipeWire change never updated it. Grade stays minor: the fix adds a backend qualifier and says what the restore does on sounddevice (it replays from the start), and no user-visible behaviour changes. (run `run3-remaining-user-facing`)
 
-## weather-forecast (1 gaps, 0 major, of which 0 have no test at all)
+## browser-control (21 gaps, 0 major, of which 0 have no test at all)
 
-- **minor** `weather-forecast/this-week-template-uses-the-uniform-shape`
-  - Unproven: Exact sentence shape and absence of 'mostly dry'.
-  - Implemented at: `crates/radiobox-orchestrator/src/skills/weather/format.rs:32`
-  - Test goes in: format.rs tests
-  - Why it is a gap, not an out-trade: Code implements the scenario; only part is unasserted. (run `run2-content-and-skills`)
+- **minor** `browser-control/hand-written-legacy-radiobox-bbc-chromium-service-is-removed`
+  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: The scenario describes a one-time April 2026 cutover performed by the retired shell provisioner. The owner later recorded (2026-09-29) that the handwritten-unit guard was a one-time legacy-migration check and deleted it, and the Ansible port deliberately did not carry the migration aids forward. The lasting guarantee is that the Quadlet file is the sole unit source, which the code satisfies. The scenario should state that guarantee rather than an ongoing removal step. Grade stays minor (packaging, no audible effect on current hosts). (run `run4-keepalive-and-infra-a`)
+- **minor** `browser-control/orchestrator-s-tier-3-entry-is-the-resolver-s-canonical-play-surface`
+  - Unproven: the whole scenario (no test found). Never assessed: the scenario is in no run file (added or renamed after the passes)
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: Not assessed. Find the code from the scenario text; if an honest test is red on unchanged code, it is an out-trade. (run `none`)
+- **minor** `browser-control/pause-or-stop-when-no-media-element-is-present`
+  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: The browser-playback HTTP surface this scenario describes was removed on purpose in 40c6a830 (deepen-resolver-cascade, D5), after resolver-owns-playback made mpv the only playback path. That change only shipped a content-resolution delta, so this browser-control scenario is a leftover that was never retired. The code's behaviour (no /playback/* route, no a11y-tree clicks, playback only through mpv) is the recorded intent. Grade kept minor: no production caller ever used /playback/*. (run `run4-keepalive-and-infra-a`)
+- **minor** `browser-control/pause-while-playing`
+  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: The browser-playback HTTP surface this scenario describes was removed on purpose in 40c6a830 (deepen-resolver-cascade, D5), after resolver-owns-playback made mpv the only playback path. That change only shipped a content-resolution delta, so this browser-control scenario is a leftover that was never retired. The code's behaviour (no /playback/* route, no a11y-tree clicks, playback only through mpv) is the recorded intent. Grade kept minor: no production caller ever used /playback/*. (run `run4-keepalive-and-infra-a`)
+- **minor** `browser-control/play-on-a-loaded-bbc-sounds-play-page`
+  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: The browser-playback HTTP surface this scenario describes was removed on purpose in 40c6a830 (deepen-resolver-cascade, D5), after resolver-owns-playback made mpv the only playback path. That change only shipped a content-resolution delta, so this browser-control scenario is a leftover that was never retired. The code's behaviour (no /playback/* route, no a11y-tree clicks, playback only through mpv) is the recorded intent. Grade kept minor: no production caller ever used /playback/*. (run `run4-keepalive-and-infra-a`)
+- **minor** `browser-control/play-on-a-page-with-no-playback-surface`
+  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: The browser-playback HTTP surface this scenario describes was removed on purpose in 40c6a830 (deepen-resolver-cascade, D5), after resolver-owns-playback made mpv the only playback path. That change only shipped a content-resolution delta, so this browser-control scenario is a leftover that was never retired. The code's behaviour (no /playback/* route, no a11y-tree clicks, playback only through mpv) is the recorded intent. Grade kept minor: no production caller ever used /playback/*. (run `run4-keepalive-and-infra-a`)
+- **minor** `browser-control/playback-control-not-found-on-a-page-expected-to-have-one`
+  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: The browser-playback HTTP surface this scenario describes was removed on purpose in 40c6a830 (deepen-resolver-cascade, D5), after resolver-owns-playback made mpv the only playback path. That change only shipped a content-resolution delta, so this browser-control scenario is a leftover that was never retired. The code's behaviour (no /playback/* route, no a11y-tree clicks, playback only through mpv) is the recorded intent. Grade kept minor: no production caller ever used /playback/*. (run `run4-keepalive-and-infra-a`)
+- **minor** `browser-control/playback-state-has-one-canonical-source`
+  - Unproven: the whole scenario (no test found). Never assessed: the scenario is in no run file (added or renamed after the passes)
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: Not assessed. Find the code from the scenario text; if an honest test is red on unchanged code, it is an out-trade. (run `none`)
+- **minor** `browser-control/playback-via-the-dedicated-verbs`
+  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: The code side moved last and deliberately: the archived deepen-resolver-cascade change (2026-05-20) recorded the decision to delete the /playback/* browser-playback surface as dead code, because mpv became the canonical playback path in slice 6, and commit 40c6a830 carried it out. That change had no browser-control delta, so this scenario (and its parent requirement) was left describing a removed surface. A later change (2026-10-03 retire-search-bbc-sounds) only carried forward unrelated prose that mentions /playback/*. It made no decision to restore the routes. This is a positive reason the code is intended, so the verdict is spec-wrong. Grade kept as major: the parent requirement is now false as a whole. (run `run4-keepalive-and-infra-a`)
+- **minor** `browser-control/query-playback-state-while-playing`
+  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: The browser-playback HTTP surface this scenario queries (/playback/state, derived from the browser media element) was removed on purpose in 40c6a830 (deepen-resolver-cascade, D5), after resolver-owns-playback made mpv the only playback path. That change only shipped a content-resolution delta, so this browser-control scenario is a leftover that was never retired. The code's behaviour (no /playback/* route, no a11y-tree clicks, playback only through mpv) is the recorded intent. Grade kept minor: no production caller ever used /playback/*. (run `run4-keepalive-and-infra-a`)
+- **minor** `browser-control/resolver-restart-leaves-chromium-running`
+  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: The substantive guarantee (Chromium keeps running; the new resolver reconnects to it over CDP without launching its own) holds. The literal 'reconnects to the existing Chromium browser context' was never implementable with Playwright, which disposes CDP-created contexts on detach, and the change's own design and a sibling scenario describe a fresh context loaded from saved storage state. The spec wording is wrong, not the code. Grade stays minor: the session survives via storage state, so nothing audible changes. (run `run4-keepalive-and-infra-a`)
+- **minor** `browser-control/resolver-retries-cdp-connection-while-chromium-is-still-booting`
+  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: The same archived change that wrote 'at most 30 seconds' prescribed, in its tasks and design, the exact 0.5-16 s doubling sequence as a ~30 s budget. The shipped default is that sequence, so the spec's 'at most 30 seconds' is a rounding slip against its own design, not a behaviour anyone intended to enforce. Grade stays minor (a 1.5 s timing budget difference). (run `run4-keepalive-and-infra-a`)
+- **minor** `browser-control/restart-with-pre-existing-orphan-fastify-process`
+  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: The scenario describes the pre-container architecture (a bare host `node index.js` under a hand-written `resolver` unit with an orphan-port-kill ExecStartPre). fastify-container-quadlets deliberately replaced that with a Quadlet container and restated the orphan rule in the packaging spec, which now lives in resolver-packaging. The shipped Quadlet does exactly what that later requirement asks (force-remove the prior container). The spec is stale. Grade kept minor (packaging detail). (run `run4-keepalive-and-infra-a`)
+- **minor** `browser-control/state-derivation-uses-mpv-ipc-events`
+  - Unproven: the whole scenario (no test found). Never assessed: the scenario is in no run file (added or renamed after the passes)
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: Not assessed. Find the code from the scenario text; if an honest test is red on unchanged code, it is an out-trade. (run `none`)
+- **minor** `browser-control/state-shape-enumerates-six-values`
+  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: The browser-playback HTTP surface this scenario describes was removed on purpose in 40c6a830 (deepen-resolver-cascade, D5), after resolver-owns-playback made mpv the only playback path. That change only shipped a content-resolution delta, so this browser-control scenario is a leftover that was never retired. The code's behaviour (no /playback/* route, no a11y-tree clicks, playback only through mpv) is the recorded intent. Grade kept minor: no production caller ever used /playback/*. The six state values survive unchanged in the mpv state machine; only the endpoint and the media-element derivation rules are stale. (run `run4-keepalive-and-infra-a`)
+- **minor** `browser-control/status-reports-mpv-playback-state-without-probing-the-page`
+  - Unproven: the whole scenario (no test found). Never assessed: the scenario is in no run file (added or renamed after the passes)
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: Not assessed. Find the code from the scenario text; if an honest test is red on unchanged code, it is an out-trade. (run `none`)
+- **minor** `browser-control/status-with-active-playback`
+  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: The browser-playback HTTP surface this scenario describes was removed on purpose in 40c6a830 (deepen-resolver-cascade, D5), after resolver-owns-playback made mpv the only playback path. That change only shipped a content-resolution delta, so this browser-control scenario is a leftover that was never retired. The code's behaviour (no /playback/* route, no a11y-tree clicks, playback only through mpv) is the recorded intent. Grade kept minor: no production caller ever used /playback/*. On the second clause, 'browser binary metadata' on /status is the subject of the separate unsure row browser-binary-metadata-is-reported; the proposed text avoids asserting either way by naming the fields /status does carry. Note /status embeds getState() raw (camelCase programmeId/episodePid) while /state renames them to snake_case, so 'equal to' is not literally true; the proposed text says 'same state'. (run `run4-keepalive-and-infra-a`)
+- **minor** `browser-control/status-with-authenticated-session-and-active-playback`
+  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: The scenario was written for in-browser playback, where source was the media element's URL and playback depended on the loaded page. The archived deepen-resolver-cascade change deliberately rewired /status to the mpv state machine, whose source is a tier label. The browser-control spec was never updated. Positive intent is recorded, so the code is right and the scenario is stale. (run `run4-keepalive-and-infra-a`)
+- **minor** `browser-control/stop-on-a-live-stream`
+  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: The browser-playback HTTP surface this scenario describes was removed on purpose in 40c6a830 (deepen-resolver-cascade, D5), after resolver-owns-playback made mpv the only playback path. That change only shipped a content-resolution delta, so this browser-control scenario is a leftover that was never retired. The code's behaviour (no /playback/* route, no a11y-tree clicks, playback only through mpv) is the recorded intent. Grade kept minor: no production caller ever used /playback/*. (run `run4-keepalive-and-infra-a`)
+- **minor** `browser-control/stop-on-on-demand-content`
+  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: The browser-playback HTTP surface this scenario describes was removed on purpose in 40c6a830 (deepen-resolver-cascade, D5), after resolver-owns-playback made mpv the only playback path. That change only shipped a content-resolution delta, so this browser-control scenario is a leftover that was never retired. The code's behaviour (no /playback/* route, no a11y-tree clicks, playback only through mpv) is the recorded intent. Grade kept minor: no production caller ever used /playback/*. (run `run4-keepalive-and-infra-a`)
+- **minor** `browser-control/stop-when-already-paused`
+  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: The browser-playback HTTP surface this scenario describes was removed on purpose in 40c6a830 (deepen-resolver-cascade, D5), after resolver-owns-playback made mpv the only playback path. That change only shipped a content-resolution delta, so this browser-control scenario is a leftover that was never retired. The code's behaviour (no /playback/* route, no a11y-tree clicks, playback only through mpv) is the recorded intent. Grade kept minor: no production caller ever used /playback/*. (run `run4-keepalive-and-infra-a`)
+
+## container-self-healing (1 gaps, 0 major, of which 0 have no test at all)
+
+- **minor** `container-self-healing/fast-crash-loop-backs-off-instead-of-thrashing`
+  - Unproven: the whole scenario (no test found). Never assessed: the scenario is in no run file (added or renamed after the passes)
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: Not assessed. Find the code from the scenario text; if an honest test is red on unchanged code, it is an out-trade. (run `none`)
+
+## content-resolution (3 gaps, 0 major, of which 0 have no test at all)
+
+- **minor** `content-resolution/deterministic-clear-tier-1-hit-short-circuits-tier-3`
+  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: The scenario was never implementable as written. With the shipped MARGIN of 0.3, a score capped at 1.0 can never exceed 0.9 by MARGIN, so the short-circuit would never fire. The unify-candidate-scoring change and the sibling scenario both state that an exact 1.0 match short-circuits. MARGIN is an orchestrator top-vs-runner-up gap (spec.md:228); it has no meaning for a single Tier 1 candidate. The code's 'single candidate at or above HIGH_CONFIDENCE' gate is the intended behaviour. The proposed text also corrects the log clause to the field names the observability requirement already specifies. Grade stays minor. (run `run2-content-and-skills`)
+- **minor** `content-resolution/live-radio-tier-order-uses-url-producing-tier-2-first`
+  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: Both clauses that diverge were dropped on purpose and recorded. The Tier 3 fallback was removed in deepen-resolver-cascade (proposal 'Intentional drop', 40c6a830). The 'DASH manifest' was replaced by HLS for a documented ffmpeg reason, and the live-radio main spec already requires the HLS master URL. The pilot fixed the same stale text in live-radio (46402ad4), but this copy in content-resolution was missed. One classifier detail is off: the initial stream URL is BBC's master HLS URL, not the live-shim, which is used only for rewind. Tier 2 also tries MediaSelector first and falls back to the deterministic manifest. Grade stays minor. (run `run2-content-and-skills`)
+- **minor** `content-resolution/the-orchestrator-never-recomputes-scores`
+  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: The classifier is right that the absolute claim ('no title-scoring or query-normalisation implementation in production paths') is now false. That is a deliberate later decision, though, not a regression. The bbc-episode-topic-and-list design records that the topic path needs its own asymmetric scorer, because the canonical symmetric scorer would turn every spec example into a Miss. It keeps candidate ranking untouched, and the episode-navigation spec requires this orchestrator-side scorer. The invariant the scenario protects (candidates from POST /resolve/candidates are never re-scored) still holds in ranking.rs. So the scenario should narrow to candidates and name the sanctioned exception. Grade stays minor: the code is unaffected. (run `run2-content-and-skills`)
+
+## content-resolution-service (4 gaps, 0 major, of which 0 have no test at all)
+
+- **minor** `content-resolution-service/definitive-not-found-does-not-trigger-fallback`
+  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: The outcome the scenario asserts (404 unknown_entity, no fallback) holds; only the precondition is false, because live radio has no browser search step at all (the same recorded decision that makes the Tier 3 fallback scenario stale). A browser station search was never implemented and is contradicted by the later deepen-resolver-cascade spec, so the spec should drop that clause rather than the code gain a search. Grade kept minor: the user-visible result matches. (run `run4-keepalive-and-infra-a`)
+- **minor** `content-resolution-service/dev-vm-uses-ao-null-when-configured`
+  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: The scenario predates a deliberate change made the next day: in null mode the resolver now fakes the spawn instead of running mpv with --ao=null. A later accepted ADR names that no-process behaviour as the design to keep (NullSpawn). The code is therefore the intended behaviour, and the scenario's 'spawns mpv --ao=null' and 'mpv reports idle-active=false' steps are stale. The requirement prose ('--ao=<value> to every spawned mpv') still holds, because in null mode no mpv is spawned. The grade stays minor: this affects only dev and CI guests. (run `run4-keepalive-and-infra-a`)
+- **minor** `content-resolution-service/post-play-for-a-bbc-sounds-exclusive-uses-the-in-process-cookie-jar`
+  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: The scenario predates the 2026-05-06 pc/cvid change, which established that on-demand MediaSelector URLs are anonymous signed URLs and made 'no cookie jar passed to mpv' a load-bearing requirement. The code was deliberately changed to match (9ff758e0). Both the 'MediaSelector call uses in-process cookies' and 'mpv spawned with Cookie header' clauses are stale. The in-process cookie jar is still what lets the browser reach an exclusive's page, so the name stays. Grade kept minor. (run `run4-keepalive-and-infra-a`)
+- **minor** `content-resolution-service/tier-2-failure-for-live-radio-does-not-fall-back-to-tier-3`
+  - Unproven: the whole scenario (no test found). Never assessed: the scenario is in no run file (added or renamed after the passes)
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: Not assessed. Find the code from the scenario text; if an honest test is red on unchanged code, it is an out-trade. (run `none`)
+
+## device-health (2 gaps, 0 major, of which 0 have no test at all)
+
+- **minor** `device-health/gluetun-is-active-but-tunnel-not-confirmed`
+  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: The code deliberately replaced the log marker and egress-country checks with Gluetun's own health endpoint (fa33e32a, with a pinning test), after the scenario was written, and a later change moved egress-country judgement elsewhere. The scenario describes a removed implementation, so the spec is stale. (run `run4-keepalive-and-infra-a`)
+- **minor** `device-health/gluetun-is-healthy-with-tunnel-established`
+  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: The code moved last and deliberately: fa33e32a replaced the log-marker check with the health endpoint and added a test forbidding log scraping, hours after the spec was written. The kill-switch AND-condition was never true in any version of the code: kill-switch state has always been reported, never gating. The scenario describes a design superseded on day one, so the spec is stale. (run `run4-keepalive-and-infra-a`)
+
+## latency-observability (3 gaps, 0 major, of which 0 have no test at all)
+
+- **minor** `latency-observability/optimistic-confirm-tts-span-emitted-on-play-flow`
+  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: A later, deliberately archived change made the optimistic Play flow run confirmation and resolve concurrently, and the current spoken-response spec requires that. The 'before orch.resolve' ordering in this scenario describes the pre-2026-05-10 sequential flow. The 'Piper round-trip' wording predates the canned-WAV short-circuit. The on-demand path the classifier also cited is the deferred-confirmation flow (design/sequence-diagrams.md), which is outside this scenario. The code is right and the scenario is stale. (run `run4-keepalive-and-infra-a`)
+- **minor** `latency-observability/outer-recv-span-wraps-every-listen-request`
+  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: The intent-kind attribute did not decay by accident. The commit that removed the monolithic intent classification swapped it for skill/via in the same lines, a later archived change added route_path, and the turn audit consumes those attrs. The 'intent kind' concept, with values like live_radio, programme and stop, no longer exists in the code. The scenario text was copied forward in later MODIFIED deltas without being revisited. The code's behaviour is the intended one. (run `run4-keepalive-and-infra-a`)
+- **minor** `latency-observability/vpn-required-tier-is-skipped-without-vpn`
+  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: The skip_reason string 'vpn_inactive' has never existed in code: the original implementation used 'vpn_unavailable' (the error kind) and later deltas copied the scenario forward unchanged. Commit 08f75b61 and its scratch issue deliberately chose 'vpn_unavailable' for all three tiers on the search path, because the VPN gate runs before tier1, and noted the spec doc update was still owed. The code is the intended behaviour, so the spec is stale. Grade kept minor (span attribute vocabulary only). (run `run4-keepalive-and-infra-a`)
+
+## light-control (1 gaps, 0 major, of which 0 have no test at all)
+
+- **minor** `light-control/missing-app-key-file-with-hue-zones-configured`
+  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: The classifier is right: on a missing app_key file the code warns and boots without Hue rather than failing startup. The code moved last, in a deliberate, user-approved change (generalise-container-healthchecks task 3.2, commit f80eb700) that is covered by regression tests. That change recorded that it carried no OpenSpec delta, which is why the 2026-05-25 fail-fast text survives. control-lights-v2 design D6 then treats the missing-key degrade as established policy. The spec is stale. The requirement prose above the scenario ('SHALL fail startup with a clear error if Hue zones are configured but the file is missing or unparseable') is stale in the same way and should be corrected alongside it. Grade stays major: whether the orchestrator boots at all is a user-visible behaviour. (run `run2-content-and-skills`)
+
+## live-radio (3 gaps, 0 major, of which 0 have no test at all)
+
+- **minor** `live-radio/removed-laptop-local-playback-target-is-rejected`
+  - Unproven: the whole scenario (no test found). Never assessed: the scenario is in no run file (added or renamed after the passes)
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: Not assessed. Find the code from the scenario text; if an honest test is red on unchanged code, it is an out-trade. (run `none`)
+- **minor** `live-radio/tier-2-fails-no-tier-3-browser-fallback`
+  - Unproven: the whole scenario (no test found). Never assessed: the scenario is in no run file (added or renamed after the passes)
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: Not assessed. Find the code from the scenario text; if an honest test is red on unchanged code, it is an out-trade. (run `none`)
+- **minor** `live-radio/tier-3-fallback-assumption-is-explicit`
+  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: The scenario points at a document that was deliberately deleted in remove-lima-provider, and it frames the runtime as backing a live-radio Tier 3 fallback that deepen-resolver-cascade deliberately removed. Both changes postdate the scenario (last touched 2026-04-28), so the spec is stale, not the code. The runtime choice itself (Debian chromium at /usr/bin/chromium) still holds and now lives in resolver/chromium/Containerfile. The requirement prose at spec line 134 carries the same stale doc path and should be fixed alongside. Name kept because it still reads truly once the body is corrected. Grade kept at minor. (run `pilot-live-radio`)
+
+## maths-and-conversions (6 gaps, 0 major, of which 0 have no test at all)
+
+- **minor** `maths-and-conversions/calculate-result-is-spoken-via-template`
+  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: The deterministic template, the dispatch_confirmation seam and the absence of chat_text all hold. The only gap is that the scenario writes the result in words ('sixteen'), while the change that introduced it defines the result as a rounded numeral and deliberately relies on Piper to say numerals aloud. A one-decimal rounded result such as 187.5 cannot be produced in words by a template that has no number-to-words step, and the design never asked for one. The scenario example is therefore stale wording, not intended behaviour. The requirement prose example '(e.g. "twenty percent of eighty is sixteen.")' carries the same slip and should be corrected alongside. Grade kept at minor: the user hears the same words. (run `run3-remaining-user-facing`)
+- **minor** `maths-and-conversions/cup-of-flour-weighs-125-g`
+  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: The result 125 and the flour density hold. Only the spoken string differs. The same change's tasks.md gives the ingredient template exactly as the code builds it (numerals, no 'about'), and keeps 'about' for the approximate gas-mark and oven templates. The requirement's own convert template and example ('200 grams is 7.1 ounces.') also use numerals. The scenario's 'one cup of flour is about 125 grams.' contradicts the template defined in the same change and was never what was built, so the spec is stale. Grade kept at minor (wording only; Piper reads '1' as 'one'). (run `run3-remaining-user-facing`)
+- **minor** `maths-and-conversions/operator-precedence-follows-arithmetic-rules`
+  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: The scenario sits under the deterministic-evaluation requirement and its real claim (backend gives 23, not 35) holds. Its WHEN premise, that the parser emits '3+(4*5)' for '3 plus 4 times 5', was never true: the originating change deliberately specified a binary-only arithmetic shape and sends anything longer to Gemma. The premise is the stale part, so the fix is to restate the scenario around the evaluator without attributing the expression to the parser. Grade kept minor: precedence is correct whenever an expression reaches the backend. (run `run3-remaining-user-facing`)
+- **minor** `maths-and-conversions/parser-handles-halve-350-grams`
+  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: Expression and parse match the scenario; only the illustrative spoken string differs (reworded to 'half of' and a trailing unit). The design decision in the originating change fixes the template as '<verbal-expression> is <result>.', the requirement puts the unit echo inside the verbal expression, and the owner accepted the shipped wording by ear on the Pi. The example is the stale side. Grade kept minor. (run `run3-remaining-user-facing`)
+- **minor** `maths-and-conversions/parser-handles-triple-1-and-a-half-cups`
+  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: The parser half of the scenario holds. The only divergence is the illustrative spoken string, which appends 'cups' after the result. The same change's design decision and tasks define the calculate template without a trailing unit, the requirement locates the unit echo in the verbal expression (which the code satisfies), and the owner confirmed this phrasing by ear on the Pi. The example string is the stale side. Grade kept minor: audible wording only, the number is right. (run `run3-remaining-user-facing`)
+- **minor** `maths-and-conversions/stick-of-butter-resolves-to-113-g`
+  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: The conversion result matches. The spoken-string difference is digit vs word for the value; the originating tasks and design define the template with the numeric value and lean on Piper to say it, every sibling convert scenario uses digits, and the user hears 'one stick' either way. The scenario string is the stale side. Grade kept minor. (run `run3-remaining-user-facing`)
+
+## mcp-tool-surface (5 gaps, 0 major, of which 0 have no test at all)
+
+- **minor** `mcp-tool-surface/play-audio-for-a-non-curated-brand-still-resolves-via-tier-3`
+  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: The scenario's real claim, delegating to the resolver instead of returning 404 for a non-curated name, holds. Only the field name is wrong, and the code's name, chosen_programme_id, predates the scenario and is pinned by later deliberate tests. The PID is present only on the ranked path, which is enabled in deployed config. Kept the classifier's grade, minor. (run `run5-infra-b`)
+- **minor** `mcp-tool-surface/play-audio-forwards-to-resolver-and-returns-no-stream-url`
+  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: The PID field has been named chosen_programme_id since before the scenario was written, and later tests deliberately assert that name on the MCP play_audio envelope. The scenario's programme_id was never emitted under any configuration, which makes it a naming error in the spec, not a regression. Kept the classifier's grade, minor: no user-audible effect. (run `run5-infra-b`)
+- **minor** `mcp-tool-surface/play-live-radio-forwards-to-resolver-play-and-returns-no-stream-url`
+  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: The code has never canonicalised on the MCP path. The commit that implemented the forwarding added a test asserting that the raw name 'Radio 4' reaches /play, and station matching sits in the resolver (resolveStationId), which plays the raw name correctly. The scenario's canonicalisation step was never true: archived changes carried it forward as MODIFIED-requirement boilerplate without anyone revisiting it. The voice path canonicalises before dispatch (ResolvedPlayable::LiveStation), but that is a different entry point. Kept the classifier's grade, minor: nothing audible differs. (run `run5-infra-b`)
+- **minor** `mcp-tool-surface/play-spotify-schema-declares-query-and-heard-text`
+  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: The scenario predates the 2026-05-16 structured-fields change, which deliberately made query an optional fallback, and the later bare-play-resume change makes an empty query a valid request. Those changes only updated spotify-playback, leaving this mcp-tool-surface scenario stale. The 'no Spotify-internal parameters' clause still holds. The name stays accurate because the schema still declares both query and heard_text. (run `run5-infra-b`)
+- **minor** `mcp-tool-surface/play-spotify-searches-and-plays-an-album-or-playlist`
+  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: Several later archived changes replaced the 'type=album,playlist, top by popularity, tiebreak playlist' algorithm from add-spotify-playback (2026-05-15). The owning spotify-playback spec now specifies the artist-first ladder that the code implements. This mcp-tool-surface scenario is a stale copy. With that ladder, 'the Beatles' resolves to an exact artist match, so context_type can be 'artist'. Kept the classifier's grade, minor. (run `run5-infra-b`)
+
+## network-isolation (4 gaps, 0 major, of which 0 have no test at all)
+
+- **minor** `network-isolation/bind-mount-survives-a-gluetun-container-restart`
+  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: The scenario wants the rebind finished before gluetun reports active. The code rebinds in a separate unit ordered after gluetun. A newer archived change (gluetun-self-heal-recreate, 2026-06-05) deliberately specifies that gluetun starts that unit with --no-block after it is up, and it records why the alternatives deadlock. The originating change also built it as a sibling unit. The intended guarantee is that the rebind completes when radiobox-bbc-netns.service reports active, and the inode check still holds then. So the spec is stale and the verdict is spec-wrong, grade minor. (run `run4-keepalive-and-infra-a`)
+- **minor** `network-isolation/fresh-dev-vm-is-provisioned-end-to-end`
+  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: The only divergence is the guest provider. Lima was deliberately removed by an archived change with a recorded owner decision, and the Fusion guest is the documented replacement, still Debian arm64 and still bootstrapped by deploy/ansible/bootstrap.yml. The scenario's remaining clauses are provider-independent. The spec is stale, so the verdict is spec-wrong. Grade stays minor because it is wording about the provider, not behaviour. (run `run4-keepalive-and-infra-a`)
+- **minor** `network-isolation/nordvpn-credentials-missing-or-invalid-aborts-early`
+  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: The main-spec text comes from the retired shell provisioner: it checked an env file, pointed at its README and claimed to catch invalid credentials. The change that built the Ansible path recorded the intended replacement scenario, missing or undecryptable credentials aborting with the missing inputs named, but it was never synced. The code meets that version through Ansible's undefined-variable failure and the SOPS vars-plugin failure, both before any netns bind. Invalid credentials are deliberately handled at runtime. The spec is stale, so the verdict is spec-wrong. The nordlynxd clause is dropped because no current automation touches nordlynxd (see the companion unsure row). (run `run4-keepalive-and-infra-a`)
+- **minor** `network-isolation/only-quadlet-sources-define-the-gluetun-and-bbc-chromium-services`
+  - Unproven: the whole scenario (no test found). Never assessed: the scenario is in no run file (added or renamed after the passes)
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: Not assessed. Find the code from the scenario text; if an honest test is red on unchanged code, it is an out-trade. (run `none`)
+
+## orchestrator-packaging (2 gaps, 0 major, of which 0 have no test at all)
+
+- **minor** `orchestrator-packaging/image-build-is-skipped-when-the-orchestrator-source-revision-is-unchanged`
+  - Unproven: the whole scenario (no test found). Never assessed: the scenario is in no run file (added or renamed after the passes)
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: Not assessed. Find the code from the scenario text; if an honest test is red on unchanged code, it is an out-trade. (run `none`)
+- **minor** `orchestrator-packaging/image-is-built-and-loaded-on-the-guest`
+  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: Both clauses the code contradicts were changed on purpose: the dated tag was replaced by a source-revision tag in c2bb3238 (with a stated bug as the reason) and made per-service by an archived change, and the streamed save|ssh load was replaced by the Ansible tarball copy+load in 538dbfcd. The requirement for the Ansible flow already says 'transfers and loads the orchestrator image archive'. The bookworm prefix has been in the code since the first commit, so 'trixie' was never true. The scenario text is stale. (run `run5-infra-b`)
+
+## pi-deployment (5 gaps, 0 major, of which 0 have no test at all)
+
+- **minor** `pi-deployment/a-single-service-commit-rebuilds-only-that-service`
+  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: The per-service isolation in the scenario holds. Only the service count is stale: the archived pipewire-airplay-zones change deliberately added two more per-service images after this scenario was written, and the Pi runs with them enabled. The code is the intended behaviour and the spec never caught up. (run `run4-keepalive-and-infra-a`)
+- **minor** `pi-deployment/an-idempotent-deploy-reuses-every-tarball`
+  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: Idempotency is implemented as described (copy reports ok, so no load handler fires). Only the 'six services' count is stale, because a later archived change deliberately added pipewire and airplay as per-service images. The code is the intended state. (run `run4-keepalive-and-infra-a`)
+- **minor** `pi-deployment/audio-tee-container-is-gone`
+  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: The unit removal clause holds. The module clause holds only after the next boot on a host migrated from the audio-tee topology: the code deliberately removes the auto-load drop-ins and leaves an already-loaded module in place, as its own comment says, and the change's Pi validation (task 9.3) accepted 'module unloads at the reboot'. The spec states the post-reboot state as if it held right after deploy. The code's behaviour is the recorded intent, so the scenario should say what deploy guarantees: no auto-load configuration, hence no module after the next boot, and nothing routing audio through it. (run `run4-keepalive-and-infra-a`)
+- **minor** `pi-deployment/pi-reuses-unchanged-ansible-roles`
+  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: The only divergence is the listed chain: a later deliberate commit (9717f67b) added nm_podman_unmanaged to the chain for every target, with a recorded outage as its reason and a guarding test. The scenario's substance (same chain for Pi and dev VM, no Pi hostname branches, PipeWire gated only by pipewire_enabled) still holds. The spec's list is stale, so the code is the intended behaviour. The dev target is also no longer UTM (laptop_vms on Fusion), so the comparison target is named by its group. (run `run4-keepalive-and-infra-a`)
+- **minor** `pi-deployment/unclaimed-free-form-utterance-is-routed-via-the-picker-on-the-pi`
+  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: The route_path value `picker_routed` predates this scenario. The change that added the scenario did not touch code, and the capability that owns routing names it `picker_routed`. So the scenario was never true as written, and its `picker`/`aggregator` labels are informal shorthand. picker_kind values and the scoped voice.intent span match the code. (run `run4-keepalive-and-infra-a`)
+
+## playback (14 gaps, 0 major, of which 0 have no test at all)
+
+- **minor** `playback/back-to-live-while-playing-bbc-live-swaps-from-shim-to-master-url`
+  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: The code does not speak on the MCP back_to_live path, contrary to the scenario's MCP trigger. But the originating change's own tasks.md (7.3) records that the MCP path was wired without the parallel TTS on purpose, the code comment carrying that decision landed in the same commit as the scenario, and the later playback_ops refactor (a2a69509) deliberately preserved the voice-only TTS. The MCP envelope has no confirmation slot (spec.md:1019), so the scenario was never implementable as written for MCP. Every clause holds on the voice path, so the defect is the scenario's trigger, not the code. Grade kept minor: behaviour on the voice path, which users actually hit, matches. (run `run1-core-voice`)
+- **minor** `playback/container-restart-returns-to-bbc-default`
+  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: The default-provider and routing parts hold, and stop/pause after a restart are resolver calls that do nothing when idle. For bare resume, the code fails explicitly when nothing has played this session. That behaviour predates the scenario and was reaffirmed, with a dedicated test, by a later deliberate fix, so the code is the intended side and the parenthetical is stale. (run `run1-core-voice`)
+- **minor** `playback/next-while-current-provider-is-bbc-returns-a-refusal-envelope-and-speaks`
+  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: The scenario is not even consistent with itself: its own envelope literal has no confirmation key, yet it requires a confirmation field on the same MCP envelope. A later archived change states outright that the BBC next MCP refusal carries no confirmation and that the phrase reaches voice callers through SkillOutcome.confirmation, which is what ships (and was validated by ear in skip-volume task 12.7/14.2). Every other clause holds. Only the place the phrase lives is wrong. (run `run1-core-voice`)
+- **minor** `playback/post-seek-with-relative-back-from-live-on-already-shim-playback-is-a-pure-seek`
+  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: Code and scenario landed in the same commit, and the code carries a recorded design reason for not using seekable-ranges on the shim: as the scenario describes it, the seekable-ranges pre-check would wrongly refuse rewinds the VOD-shaped shim can serve. The response has had no swapped key from the start, and its consumer treats it as optional. So the code is the intended behaviour and the scenario text is stale. The requirement's prose bullet ('mpv is already on the shim URL') has the same stale seekable-ranges wording and should be fixed in the same edit. Grade stays minor: this is internal wire detail, nothing a listener notices. (run `run1-core-voice`)
+- **minor** `playback/post-seek-with-relative-on-demand-clamps-at-begin-and-signals-clamped-begin`
+  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: The behaviour matches the scenario. The only difference is the result wrapper, and the flat shape is the deliberate, contract-pinned design (same evidence as the signed-delta scenario). Spec text is stale. Grade stays minor. (run `run1-core-voice`)
+- **minor** `playback/post-seek-with-relative-on-demand-clamps-at-end-and-signals-clamped-end`
+  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: The behaviour matches the scenario. The only difference is the result wrapper, and the flat shape is the deliberate, contract-pinned design (same evidence as the signed-delta scenario). Spec text is stale. Grade stays minor. (run `run1-core-voice`)
+- **minor** `playback/post-seek-with-relative-on-demand-moves-on-demand-position-by-signed-delta`
+  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: The arithmetic and the IPC call match the scenario, so only the envelope differs. The flat body was written deliberately in the same commit as the scenario, is consistent with every other /seek scenario in this requirement (absolute, rewind, live_edge are all flat), and a later archived change pinned it in generated contract fixtures under deny_unknown_fields. So the code is the intended shape and the nested result in the scenario is stale design-doc text. The requirement prose bullet for relative_on_demand needs the same fix. Grade stays minor. (run `run1-core-voice`)
+- **minor** `playback/post-seek-with-relative-within-buffer-forward-across-the-live-edge-swaps-to-master`
+  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: The behaviour matches the scenario: it swaps to master via the live_edge machinery and reports swapped_to_live. Only the result wrapper differs, and the flat shape is the deliberate, contract-pinned design. Spec text is stale. Grade stays minor. (run `run1-core-voice`)
+- **minor** `playback/post-seek-with-relative-within-buffer-forward-inside-the-buffer-is-a-pure-seek`
+  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: The behaviour matches the scenario: a relative forward seek on the shim with no respawn and status seeked. Only the result wrapper differs, and the flat shape is the deliberate, contract-pinned design. Spec text is stale; the open change live-rewind-lands-on-target carries the same nested text in its delta and needs the same fix. Grade stays minor. (run `run1-core-voice`)
+- **minor** `playback/post-seek-with-relative-within-buffer-forward-on-master-url-is-at-live-edge`
+  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: The behaviour matches the scenario: no mpv mutation, status at_live_edge. Only the result wrapper differs, and the flat shape is the deliberate, contract-pinned design. Spec text is stale, and the requirement prose bullet for the master URL needs the same fix. Grade stays minor. (run `run1-core-voice`)
+- **minor** `playback/post-seek-with-relative-within-buffer-negative-on-shim-path-reuses-rewind-precheck`
+  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: The scenario's own name says the negative path reuses the rewind pre-check, and the code does reuse it. But the rewind pre-check had already moved to time-pos, for a recorded reason, before this scenario was written. The same commit that wrote the scenario chose the flat { status: seeked, rewound_s } result, consistent with the contract-pinned flat /seek wire. So the code is the intended behaviour and the scenario describes it wrongly. The requirement prose ('mpv is on the shim URL: the resolver SHALL read demuxer-cache-state.seekable-ranges') needs the same correction. Grade stays minor. (run `run1-core-voice`)
+- **minor** `playback/previous-while-current-provider-is-bbc-returns-a-refusal-envelope-and-speaks`
+  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: Same as next: the envelope part holds, and the spoken phrase is delivered only on the voice path. A later recorded spec decision says the MCP envelope has no confirmation slot. The spec is stale about where the speech happens, not about whether it happens. (run `run1-core-voice`)
+- **minor** `playback/resolver-volume-failure-surfaces-as-ok-false-with-spoken-error`
+  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: The requirement says the volume_set error path matches 'the existing volume_up / volume_down resolver-error path'. On MCP that path is, and always was, kind playback_failed with the 'resolver_volume_failed:' message prefix and no TTS. That convention is deliberate (code comments, and the 2026-05-17 design decision accepting the MCP/voice divergence). The error-kind enum has never had a resolver_volume_failed member, so the literal kind in the scenario was never produced on any path. The spoken error does exist, on the voice path. The code is the intended behaviour; the scenario conflated the message prefix with the kind and put the voice-path TTS on the MCP envelope. (The requirement prose at spec.md:956 has the same wording and should be corrected alongside.) (run `run1-core-voice`)
+- **minor** `playback/seek-relative-60-while-a-spotify-track-plays-at-90s`
+  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: The code reads the Spotify position from /v1/me/player/currently-playing rather than /v1/me/player. The archived change's own task 6.1 records this as a deliberate choice made during apply (reuse the existing currently_playing client), so the code is the intended behaviour and the scenario's endpoint name is stale. The computed seek (PUT position_ms=30000 with the librespot device_id) and the spoken 'rewound 1 minute' match. (run `run1-core-voice`)
+
+## podcasts (1 gaps, 0 major, of which 0 have no test at all)
+
+- **minor** `podcasts/play-latest-episode-of-a-curated-podcast-via-tier-1-rss-short-circuit`
+  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: The code launches the Chromium Tier 3 search up front and only discards its result on a short-circuit, so read literally 'no Chromium / Tier 3 round-trip is performed' is false. The design of the change that wrote the scenario chose exactly this parallel-launch, fire-and-forget behaviour, and the same commit shipped it. In that design 'round-trip' means the response waiting on Chromium, not whether a search starts. So the scenario's last line was never true as written, and the code is the intended behaviour. The fix is to say what actually happens: the response does not wait on Tier 3 and its result is discarded. Grade stays minor: user-visible latency matches the spec's intent. (run `run3-remaining-user-facing`)
+
+## resolver-packaging (6 gaps, 0 major, of which 0 have no test at all)
+
+- **minor** `resolver-packaging/bundled-mpv-version-is-documented`
+  - Unproven: the whole scenario (no test found). Never assessed: the scenario is in no run file (added or renamed after the passes)
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: Not assessed. Find the code from the scenario text; if an honest test is red on unchanged code, it is an out-trade. (run `none`)
+- **minor** `resolver-packaging/image-build-is-skipped-if-the-tagged-image-archive-already-exists-locally`
+  - Unproven: the whole scenario (no test found). Never assessed: the scenario is in no run file (added or renamed after the passes)
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: Not assessed. Find the code from the scenario text; if an honest test is red on unchanged code, it is an out-trade. (run `none`)
+- **minor** `resolver-packaging/image-is-built-and-loaded-on-the-guest`
+  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: The code's SHA-based tag is the result of a recorded, archived decision (2026-05-12-pi-deploy-per-service-tags) whose requirement now lives in the pi-deployment spec and explicitly covers the resolver. The dated tag and the ssh pipe describe the pre-Ansible push-resolver.sh flow, which 538dbfcd retired. The resolver-packaging scenario was never updated, so the spec is stale. (run `run4-keepalive-and-infra-a`)
+- **minor** `resolver-packaging/no-legacy-vm-service-quadlet-or-image-is-deployed`
+  - Unproven: the whole scenario (no test found). Never assessed: the scenario is in no run file (added or renamed after the passes)
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: Not assessed. Find the code from the scenario text; if an honest test is red on unchanged code, it is an out-trade. (run `none`)
+- **minor** `resolver-packaging/provisioner-falls-back-to-null-on-guests-without-alsa`
+  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: The null fallback still exists. Since the deliberate pipewire-airplay-zones change, though, it applies only on hosts with PipeWire disabled, and the code checks controlC0 rather than any controlC*. The scenario's examples (vz Lima, legacy SSH target) were removed by remove-lima-provider. The code follows a newer recorded decision, so the spec is stale. The name is still true for the guests it now covers, so it is kept. Grade kept at minor. (run `run4-keepalive-and-infra-a`)
+- **minor** `resolver-packaging/provisioner-writes-the-audio-out-env-on-the-dev-vm`
+  - Unproven: the whole scenario (no test found). Never assessed: the scenario is in no run file (added or renamed after the passes)
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: Not assessed. Find the code from the scenario text; if an honest test is red on unchanged code, it is an out-trade. (run `none`)
+
+## shopping-list-write (2 gaps, 0 major, of which 0 have no test at all)
+
+- **minor** `shopping-list-write/misconfigured-jid-surfaces-on-first-send-not-at-startup`
+  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: The original commit and the task record both say, deliberately, that a send failure speaks a fixed user-safe sentence. The design doc contradicts itself: its error table gives the fixed sentence, and its pivot paragraph says the bridge text is spoken. The scenario copied the pivot wording. spoken-response also requires spoken errors to leave out upstream internals. The startup log, the health shape and the first-send whatsapp_send_failed parts of the scenario hold. Only the spoken text clause is stale. Grade stays minor. (run `run3-remaining-user-facing`)
+- **minor** `shopping-list-write/successful-single-item-add-posts-one-whatsapp-message`
+  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: The code adds a tts diagnostic to the voice-path result, and has done so since the commit that created the scenario. spoken-response requires the envelope to carry TTS diagnostics whenever TTS was attempted, and other specs (playback back_to_live) show the voice result with a tts field and the MCP result without one. The scenario's literal envelope was copied from the MCP shape and was never true for /listen. Grade stays minor: an additive diagnostic key, nothing a user notices. (run `run3-remaining-user-facing`)
+
+## skill-routing (1 gaps, 0 major, of which 0 have no test at all)
+
+- **minor** `skill-routing/a-skill-s-manifest-determines-all-three-of-its-routing-properties`
+  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: The classifier is right: a claims_via_regex:false skill is still in the dispatch list and its claim() is called; it stays out of the claim phase only because its claim returns None (weather, maths, help). The commit that introduced the scenario simultaneously documented the field as declarative-only, the design explainer repeats that, and the owner's 2026-09-28 decision deliberately left the field inert pending the per-skill-module work. So the shipped behaviour is the intended one today and the scenario's 'does NOT appear in the claim-phase short-circuit' never held. If the router later starts consulting the field, that change would rewrite this scenario. Grade kept minor: no user-visible routing differs, since every real claims_via_regex:false skill returns None from claim. (run `run1-core-voice`)
+
+## speaker-warmup (1 gaps, 0 major, of which 0 have no test at all)
+
+- **minor** `speaker-warmup/warm-up-skipped-while-audio-is-already-playing`
+  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: The satellite only learns that content is playing from the /listening/start response, and the requirement itself says the warm-up SHALL start within 250 ms of wake and SHALL NOT delay /listening/start. So 'SHALL NOT start a warm-up' was never implementable as written. The change's own design (Decision 1) and task 2.2 deliberately chose start-immediately-then-kill on paused/chime_ducked, and the risks section accepts a <1 s overlap as inaudible under program material. The code matches that recorded decision; the scenario wording is the stale side. Grade kept minor: the overlap is inaudible and the duck/pause path is unchanged. (run `run3-remaining-user-facing`)
+
+## speech-understanding (9 gaps, 0 major, of which 0 have no test at all)
+
+- **minor** `speech-understanding/cancel-timer-dispatch-path`
+  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: The only divergence is the result.canned_ack field. A deliberate later commit removed it as a dead contract (nothing ever played the named WAV) and moved the ack onto the confirmation seam, so the ack is now actually heard. Tests pin that the field is absent. The spec scenario predates the fix and was never updated, so it is stale. The proposed text also brings in the multi-timer MostRecent selector and the state field. Grade kept minor. (run `run1-core-voice`)
+- **minor** `speech-understanding/cancel-timer-with-no-running-timer`
+  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: had_timer: false and the no-timer acknowledgement are produced as specified. The canned_ack field was deliberately removed in 26d2b446 as a dead contract, and tests pin its absence. The ringing-chime branch was added deliberately later by the multi-timer fire pipeline commit. The scenario predates both and is stale. The proposed text scopes it to 'no timer running and no chime ringing'. Grade kept minor. (run `run1-core-voice`)
+- **minor** `speech-understanding/global-system-prompt-and-tool-definitions-remain-absent`
+  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: The requirement covers assembling the intent prompt and tool list from per-skill registrations. The originating design names the old lib.rs global intent prompt as the thing to delete. The ranker's private SYSTEM_PROMPT is an unrelated prompt that already existed when the scenario was written, so the literal wording ('no module-level SYSTEM_PROMPT constant in radiobox-voice') was never achievable without renaming unrelated code. The guard test that ships with the code encodes the narrower intended meaning: no public global intent prompt. tool_definitions() is absent as the scenario requires. The scenario wording is over-broad, and the code is the intended behaviour. Grade stays minor. (run `run1-core-voice`)
+- **minor** `speech-understanding/podcast-name-matches-existing-mapping`
+  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: The scenario names a radiobox-common podcast mapping that was deliberately deleted (0a4c294b) after unify-play-tools collapsed podcast resolution into a pass-through play_audio name resolved by the resolver service. Both are deliberate, recorded changes newer than the scenario text, and the code carries a test asserting the pass-through as intended. The spec is stale; the scenario name still describes a real behaviour (a known programme name resolves to its canonical programme), so it is kept. (run `run1-core-voice`)
+- **minor** `speech-understanding/schema-enum-matches-the-runtime-enum`
+  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: The scenario was written on 2026-05-13 against a seven-value enum. Three later commits, each from an archived change, deliberately widened the schema to ten values and updated the drift test each time. None of those changes carried a speech-understanding delta, so this scenario was left behind. The requirement's own title ('covers the full runtime enum') says what was meant: the schema should match the runtime, and the code does that. The proposed text also names the wire enum PlaybackControlRequestAction, because seek_relative only deserialises from a bare string there and not into the struct variant of PlaybackAction. The requirement body above the scenario still says 'seven' and needs the same fix when this is applied. Grade stays minor: this is spec drift, and users see no change in behaviour. (run `run1-core-voice`)
+- **minor** `speech-understanding/scoped-skill-dispatch-sends-a-text-only-chat-message`
+  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: The text-only contract the scenario exists to pin holds in code. The only mismatch is the endpoint name, and a later archived change (2026-05-18-tighten-voice-turn-latency-budget, commit 7436da85) recorded a deliberate decision to move ollama::chat to native /api/chat. The scenario predates that decision and was never updated, so the spec is stale. (run `run1-core-voice`)
+- **minor** `speech-understanding/set-timer-phrase-reaches-gemma-and-produces-a-tool-call`
+  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: The cited code does what the newer requirement in the same spec says: the timer regex claims 'set a 10 minute timer' and Gemma is never called. A deliberate later change (whisper-asr-server) introduced this fast path for exactly this phrase, and ASR-mandatory/text-only removed audio-to-Gemma entirely. So the older voice-timers scenario is stale. The Gemma path still exists, through tool_call_to_command (crates/radiobox-voice/src/tools.rs:56), for timer phrases the regex does not claim. The corrected scenario keeps the name by using such a phrase. Grade kept minor because the user gets the same 600 s timer. (run `run1-core-voice`)
+- **minor** `speech-understanding/wakeword-captured-stop-audio-resolves-to-the-same-command`
+  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: The code's stop outcome matches the scenario (wakeword audio 'hey jarvis stop' is stripped to 'stop' and routed to playback_control stop like CLI audio). Only the last clause is false: since 2026-05-12 the spec itself, through deliberate archived changes, requires source=wakeword to switch on the wake-phrase strip and the empty-transcript late-boop. The blanket 'not a behavioural switch' clause predates those changes and was never updated, so the spec is stale. Grade kept minor: user-visible behaviour is the same. (run `run1-core-voice`)
+- **minor** `speech-understanding/word-form-duration-is-converted-by-gemma`
+  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: The scenario and its requirement prose ('no further string parsing of duration words SHALL happen on the Rust side') come from voice-timers. Two later deliberate steps reversed that: the whisper-asr-server regex fast path, which converts word-number durations in Rust and is recorded in the main spec's 'Timer phrases match the regex', and c7a7f230's shared compound-number parser. So the code's Rust-side conversion is intended, and the scenario is stale for this exact phrase. Gemma still converts word-form durations the regex misses, so the corrected scenario keeps the name by using such a phrase. The requirement prose sentence 'no further string parsing of duration words SHALL happen on the Rust side' is also stale and should be edited when this scenario is fixed. Grade kept minor because the dispatched 1500 s timer is the same. (run `run1-core-voice`)
+
+## spoken-response (6 gaps, 0 major, of which 0 have no test at all)
+
+- **minor** `spoken-response/cancel-ack-with-piper-container-down`
+  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: Same deliberate removal as the timer-set row: the envelope field the scenario names was removed in 26d2b446 because it was a dead contract. The intended behaviour, no Piper dependency for the cancel ack, still holds through the satellite dispatch. Only the envelope clause is stale. Grade stays minor. (run `run3-remaining-user-facing`)
+- **minor** `spoken-response/live-radio-confirmation-skips-piper-when-canned-wav-exists`
+  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: The requirement says lookup keys are the exact builder strings. The builder emits "Playing BBC Radio 4", and the code keys on that, with a comment recording that the wording delta is intentional. The scenario's literal copied the manifest's baked wording, which no builder produces, so it was never implementable alongside the exact-match rule. The mechanism (canned 202, no Piper, voice=canned, RPC duration) matches the code. Grade stays minor. (run `run3-remaining-user-facing`)
+- **minor** `spoken-response/piper-fallback-after-canned-404-issues-cancel-ack`
+  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: The cancel-ack-before-Piper behaviour after a canned 404 is implemented as specified. The only divergence is the input literal, which copied the manifest wording instead of the builder string that the exact-match requirement pins the key to. The code's intentional-delta note (canned_lookup.rs:14, commit 024e44da6) is the positive evidence that the code's key is the intended one. Grade stays minor. (run `run3-remaining-user-facing`)
+- **minor** `spoken-response/satellite-returns-404-and-orchestrator-falls-back-to-piper`
+  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: The fallback mechanism is implemented as specified. Only the input literal is wrong, for the same reason as the live-radio row: the requirement requires keys to equal builder output ("Playing BBC Radio 4"), and the code records that the delta from the manifest wording is intentional. Grade stays minor. (run `run3-remaining-user-facing`)
+- **minor** `spoken-response/stop-confirmation-skips-piper-when-canned-wav-exists`
+  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: The requirement's exact-match rule pins the key to the builder string, and the builder emits "Stopped". The scenario's "Stopped." came from the manifest wording, was never produced by code, and would contradict the rule. The behaviour (POST /play-canned/stopped, no Piper) matches. Grade stays minor. (run `run3-remaining-user-facing`)
+- **minor** `spoken-response/timer-set-ack-carries-a-canned-wav-filename-in-the-response`
+  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: The spec still describes the pre-July envelope field, which a deliberate later commit removed because no code path ever played the named WAV. The recorded issue makes the satellite dispatch the intended contract. The rest of the scenario (no Piper, WAV baked in the image) still holds. The spec's requirement-level 'Implementation note (open follow-up)' is stale for the same reason. Grade stays minor: only the delivery mechanism changes, not what the user hears. (run `run3-remaining-user-facing`)
+
+## spotify-degraded-stop (1 gaps, 0 major, of which 0 have no test at all)
+
+- **minor** `spotify-degraded-stop/degraded-stop-force-stops-the-speaker`
+  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: The code does not attempt the pause PUT when the client is already Degraded; it signals force-stop from the pre-flight guard. This is a deliberate, recorded decision: the change's own design.md carries an apply-time refinement explaining the hook point moved to the pre-flight guard because the guard already short-circuits before any Web API call, and the implementing commit states the same. The scenario's 'attempts PUT ... which returns Degraded' step reflects the pre-refinement D3 wording and was never true of the shipped code. All observable outcomes (sentinel, librespot restart, spoken confirmation) match. Grade kept minor: only the internal mechanism step differs. (run `run3-remaining-user-facing`)
+
+## spotify-playback (9 gaps, 0 major, of which 0 have no test at all)
+
+- **minor** `spotify-playback/aggregator-prompt-assembly-does-not-emit-degraded-warnings`
+  - Unproven: the whole scenario (no test found). Never assessed: the scenario is in no run file (added or renamed after the passes)
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: Not assessed. Find the code from the scenario text; if an honest test is red on unchanged code, it is an out-trade. (run `none`)
+- **minor** `spotify-playback/bootstrap-issues-a-refresh-token-via-pkce-on-the-laptop`
+  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: Everything in the scenario holds except the delivery clause. Commit fe557a1f (2026-07-12) deliberately made Pi delivery the make-target default and moved local writing behind LOCAL=1 to remove a recorded token-revocation hazard. The scenario predates that decision (add-spotify-playback, 2026-05-15). (run `run2-content-and-skills`)
+- **minor** `spotify-playback/degraded-state-produces-a-spoken-error-on-spotify-utterance`
+  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: Spoken text, the spotify claim and the absence of an API call all hold. The outcome = degraded clause could not be met as written: the activations-buffer spec defines a closed outcome set without degraded, and add-spotify-playback never proposed a change to it. The code records error, which is what the owning spec allows, so the clause is stale. (run `run2-content-and-skills`)
+- **minor** `spotify-playback/first-boot-pairing-is-documented-as-a-deploy-side-step-not-code`
+  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: The phone-tap pairing came from add-spotify-playback design.md (D4 one-time pairing) but was superseded during that same change's bring-up by commit 1bf2ff23, which switched to --enable-oauth with a recorded rationale; DESIGN.md and the Quadlet header document the OAuth step. The cache-volume persistence and absence of an automated handshake still hold. The scenario preserves the pre-1bf2ff23 wording, so the spec is stale. (run `run2-content-and-skills`)
+- **minor** `spotify-playback/librespot-quadlet-ships-pinned-with-the-required-podman-flags`
+  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: The pinned image and host networking outside gluetun hold. The --ipc=host and ALSA-alias clauses describe the pre-PipeWire dmix topology; the pipewire-airplay-zones change (archived 2026-06-11, later than the add-spotify-playback scenario) deliberately removed them on the Pi and its pi-deployment requirement says --ipc=host is not required. The spotify-playback scenario was never updated, so the spec is stale. (run `run2-content-and-skills`)
+- **minor** `spotify-playback/no-matching-content-for-a-spotify-query`
+  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: The code does not start playback and speaks the no-results line, so only the wording differs. The 'on Spotify' suffix has been in the code since the first implementation, and the later fallback-ladder change explicitly cites the 'on Spotify' form as the existing response, so the main spec now contradicts itself and the older bare wording is the stale side. Grade kept minor (wording only). Note: the podcast-marker requirement (spec.md:497 and :512) repeats the same stale bare wording and should be aligned in the same pass. (run `run2-content-and-skills`)
+- **minor** `spotify-playback/skip-with-no-active-session-surfaces-a-typed-error`
+  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: The 404 mapping and the spoken phrase hold. Only the transport is wrong: the scenario says the phrase travels in the confirmation field, but its own requirement prose and design D3 of the change that added it say it is an error envelope, which is what the code does. The 'confirmation field' wording was wrong when written. (run `run2-content-and-skills`)
+- **minor** `spotify-playback/user-asks-to-play-an-album-by-a-specific-artist`
+  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: The scenario's own THEN says the LLM emits artist = "the beatles", yet the URL shows artist:beatles (unquoted, 'the' dropped), which no recorded design ever called for; the originating change's tasks.md explicitly specifies quoting whitespace-containing values, and the same commit pinned the quoted form in a test. The scenario was never implementable as written against its own stated LLM output, and the deliberate quoting rule is the intended behaviour. Grade kept minor: the album pick and play body match. (run `run2-content-and-skills`)
+- **minor** `spotify-playback/zero-spotify-search-results-does-not-fall-back-to-bbc`
+  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: No BBC fallback exists, which is the point of the scenario. The only difference is the ' on Spotify' suffix. The code has always used it, and the newer fallback-ladder scenarios in the same spec quote the suffixed phrase as the existing response, so the shorter wording is stale design-doc text (D7). (run `run2-content-and-skills`)
+
+## test-harness (4 gaps, 0 major, of which 0 have no test at all)
+
+- **minor** `test-harness/developer-reads-laptop-test-runbook`
+  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: Every clause of the scenario holds in TESTING.md once UTM is read as the Fusion VM and SKIP_UTM_E2E as SKIP_VM_E2E. The rename was a deliberate commit, so the runbook is right and the spec is stale. The local-stage command list being incomplete is not part of this scenario. (run `run5-infra-b`)
+- **minor** `test-harness/full-laptop-run-executes-layers-in-order`
+  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: The harness order and target were changed on purpose: the UTM-to-Fusion migration commit and the corpus-replay commit are both deliberate and documented in TESTING.md. Local unit and mocked tests were one stage from the start. The spec was never updated for either change, so the code reflects the intended behaviour and the spec is stale. The grade stays minor because the layering and fail-fast behaviour still hold. (run `run5-infra-b`)
+- **minor** `test-harness/partial-run-can-skip-utm-explicitly`
+  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: The flag was renamed on purpose in the Fusion migration commit, and the corpus-replay leg was added on purpose later. The skip-and-report-partial behaviour the scenario asks for is intact under the new flag name. Only the flag name and the 'local stage only' wording are stale. The scenario name is kept to preserve the ID, even though it still says UTM. (run `run5-infra-b`)
+- **minor** `test-harness/pi-validation-stays-outside-make-test-all`
+  - Unproven: the whole scenario (no test found). Never assessed: the scenario is in no run file (added or renamed after the passes)
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: Not assessed. Find the code from the scenario text; if an honest test is red on unchanged code, it is an out-trade. (run `none`)
+
+## tts-packaging (2 gaps, 0 major, of which 0 have no test at all)
+
+- **minor** `tts-packaging/alsa-guest-configures-real-audio-output`
+  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: The scenario predates the PipeWire cutover. pipewire-airplay-zones deliberately made Piper a PipeWire client on pipewire_enabled hosts (the Pi and laptop VMs), rendering RADIOBOX_TTS_AUDIO_OUT=pipewire with no /dev/snd passthrough even when controlC0 exists; that change never touched the tts-packaging spec. The alsa outcome still holds on hosts with PipeWire off (ci_vms, the all.yml default), so the scenario is incomplete rather than never true: it needs the PipeWire-off precondition. The requirement prose ('SHALL include AddDevice=/dev/snd', 'alsa|null') is equally stale and should gain the pipewire mode when this is corrected. Grade kept minor. (run `run5-infra-b`)
+- **minor** `tts-packaging/non-alsa-guest-configures-null-audio-output`
+  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: Same root as the ALSA scenario: the PipeWire cutover deliberately inserted a pipewire mode that takes precedence over the controlC0 detection. On PipeWire-off hosts without controlC0 the code still renders null exactly as written, so the scenario only lacks the PipeWire-off precondition. The archived change and the code comment are the positive record of intent. Grade kept minor. (run `run5-infra-b`)
+
+## turn-audit (1 gaps, 0 major, of which 0 have no test at all)
+
+- **minor** `turn-audit/cache-miss-transcribes-and-updates-the-cache`
+  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: The spec's call signature was written when the capability was archived (bb5b34a0, 2026-07-25). Two weeks later commit 60ab7bda deliberately added language="en" with a stated reason (auto-detect mistranscribing English clips) and a test pinning it. The code moved last, on purpose, so the scenario is stale rather than the code being wrong. Cache write-back and the large-v3 model are unchanged and still match. Grade kept as minor: the gap is an extra argument, not a change in what the user sees from the audit. (run `run5-infra-b`)
+
+## vm-service-health (4 gaps, 0 major, of which 0 have no test at all)
+
+- **minor** `vm-service-health/orchestrator-proceeds-when-vpn-and-browser-are-both-ready`
+  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: The classifier is right: the orchestrator never calls resolver /health before delegating (its one call feeds the orchestrator's own /health block). Code moved last and deliberately: resolver-consolidation D11 recorded the decision to drop the orchestrator pre-flight and move readiness gating inside the resolver as typed 503 errors. That change had no vm-service-health delta, so this requirement (written 9 days earlier for the pre-consolidation orchestrator) was never updated. The whole requirement header ('Orchestrator gates Tier 2 and Tier 3 on /health') and its SHALL body are also stale and should be rewritten alongside. Grade kept at minor: the user-visible behaviour is specified correctly in content-resolution-service. (run `run4-keepalive-and-infra-a`)
+- **minor** `vm-service-health/resolver-refuses-browser-driven-tier-3-when-the-browser-is-down`
+  - Unproven: the whole scenario (no test found). Never assessed: the scenario is in no run file (added or renamed after the passes)
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: Not assessed. Find the code from the scenario text; if an honest test is red on unchanged code, it is an out-trade. (run `none`)
+- **minor** `vm-service-health/resolver-refuses-on-demand-tier-2-and-tier-3-when-vpn-is-unavailable`
+  - Unproven: the whole scenario (no test found). Never assessed: the scenario is in no run file (added or renamed after the passes)
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: Not assessed. Find the code from the scenario text; if an honest test is red on unchanged code, it is an out-trade. (run `none`)
+- **minor** `vm-service-health/unreachable-resolver-health-does-not-gate-delegation`
+  - Unproven: the whole scenario (no test found). Never assessed: the scenario is in no run file (added or renamed after the passes)
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: Not assessed. Find the code from the scenario text; if an honest test is red on unchanged code, it is an out-trade. (run `none`)
+
+## voice-help (2 gaps, 0 major, of which 0 have no test at all)
+
+- **minor** `voice-help/closed-loop-phrasing-test-gates-authored-docs`
+  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: The design record for the change that wrote this scenario explicitly chose an opt-in, live-model closed-loop test plus an offline doc-shape test, so the code matches the intended design. The spec's claim that any mis-parsing phrasing 'fails the build' was never how the gate was meant to work: the live re-parse only runs when opted in against a resident model. Only the specific 'another timer' example is caught in the default build, by the offline test. The spec should describe the two-part gate as designed. Grade kept minor. (run `run3-remaining-user-facing`)
+- **minor** `voice-help/question-shaped-command-performs-the-action`
+  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: The behaviour matches: the question-shaped command sets a timer and does not get a help answer. Only the tool name is wrong. The spec says set_timer, but that tool never existed in production. The timer tool was start_timer from the day it shipped, and the same voice-help change wired its prompt and corpus row to start_timer. As written, the scenario could never be implemented, so the spec is stale on the identifier only. Grade kept minor. (run `run3-remaining-user-facing`)
+
+## voice-timers (12 gaps, 0 major, of which 0 have no test at all)
+
+- **minor** `voice-timers/cancel-an-active-timer`
+  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: The scenario's envelope clause describes the pre-July-8 design in which the WAV filename was returned in the result JSON. Commit 26d2b446 deliberately removed that field because nothing ever played it (recorded bug .scratch/timer-improvements/01, fixed), and moved the ack onto the confirmation seam, which now dispatches the bare canned id to the satellite. The audible behaviour the scenario was meant to guarantee now holds; only the stale envelope wording is wrong. Grade kept minor (user-audible behaviour matches). (run `run3-remaining-user-facing`)
+- **minor** `voice-timers/cancel-with-no-timer-running`
+  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: The scenario's envelope clause describes the pre-July-8 design in which the WAV filename was returned in the result JSON. Commit 26d2b446 deliberately removed that field because nothing ever played it (recorded bug .scratch/timer-improvements/01, fixed), and moved the ack onto the confirmation seam, which now dispatches the bare canned id to the satellite. The audible behaviour the scenario was meant to guarantee now holds; only the stale envelope wording is wrong. Grade kept minor (user-audible behaviour matches). (run `run3-remaining-user-facing`)
+- **minor** `voice-timers/chime-auto-silences-after-60-seconds`
+  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: The first two clauses hold (satellite 60 s auto-silence, orchestrator restore). The 'fired-and-unacked' clause was never implemented and never tasked: since 56136c55, a timer is removed from state when it fires, and tests assert this. The newer multi-timer-fire-pipeline delta builds on that removal ('A fired timer has left the timer list'). Its copy of this scenario repeats the old clause, but nothing in its tasks or code adds such a state. So the clause was never true as shipped, and the newer design relies on the opposite. The delta's added 'next queued fire rings' line belongs to that pending change, and is left out here because it has not been synced. Grade kept minor because no user-facing surface reads this state. (run `run3-remaining-user-facing`)
+- **minor** `voice-timers/extend-an-active-timer`
+  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: The scenario's envelope clause describes the pre-July-8 design in which the WAV filename was returned in the result JSON. Commit 26d2b446 deliberately removed that field because nothing ever played it (recorded bug .scratch/timer-improvements/01, fixed), and moved the ack onto the confirmation seam, which now dispatches the bare canned id to the satellite. The audible behaviour the scenario was meant to guarantee now holds; only the stale envelope wording is wrong. Grade kept minor (user-audible behaviour matches). (run `run3-remaining-user-facing`)
+- **minor** `voice-timers/non-timer-utterance-dispatches-as-today`
+  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: The scenario names a function (execute_voice_play) that commit c718fa33 deliberately deleted when each skill took over its own dispatch, and 84d5c4c2 made 'play Radio 4' a closed-vocab regex claim by the BBC skill, so Gemma is not even consulted for this exact phrasing. Radio 4 still plays through dispatch_live_station, which keeps the old arm's concurrent confirm+play behaviour. Both commits are deliberate refactors, so the code is the intended behaviour and the scenario is stale. The requirement prose (execute_voice_resolved_command) is stale for the same reason. Grade stays minor: the user-facing outcome holds. (run `run3-remaining-user-facing`)
+- **minor** `voice-timers/out-of-scope-utterance-takes-the-no-tool-call-path`
+  - Unproven: the whole scenario (no test found). Never assessed: the scenario is in no run file (added or renamed after the passes)
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: Not assessed. Find the code from the scenario text; if an honest test is red on unchanged code, it is an out-trade. (run `none`)
+- **minor** `voice-timers/panic-verb-during-chime-and-radio`
+  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: The scenario's envelope clause describes the pre-July-8 design in which the WAV filename was returned in the result JSON. Commit 26d2b446 deliberately removed that field because nothing ever played it (recorded bug .scratch/timer-improvements/01, fixed), and moved the ack onto the confirmation seam, which now dispatches the bare canned id to the satellite; commit 26d2b446 names stop_everything explicitly. The audible behaviour the scenario was meant to guarantee now holds; only the stale envelope wording is wrong. Grade kept minor (user-audible behaviour matches). Note: the open multi-timer-fire-pipeline delta repeats the stale clause and should be corrected alongside. (run `run3-remaining-user-facing`)
+- **minor** `voice-timers/pause-an-active-timer`
+  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: The scenario's envelope clause describes the pre-July-8 design in which the WAV filename was returned in the result JSON. Commit 26d2b446 deliberately removed that field because nothing ever played it (recorded bug .scratch/timer-improvements/01, fixed), and moved the ack onto the confirmation seam, which now dispatches the bare canned id to the satellite. The audible behaviour the scenario was meant to guarantee now holds; only the stale envelope wording is wrong. Grade kept minor (user-audible behaviour matches). (run `run3-remaining-user-facing`)
+- **minor** `voice-timers/query-remaining-time`
+  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: The scenario names tts_fallback_phrase, canned_ack: null and maybe_speak_tts_fallback, all of which commit 26d2b446 deliberately deleted (its message: 'Deleted maybe_speak_tts_fallback (the dead reader) and its callers'; 'dead canned_ack / tts_fallback_phrase envelope fields removed'). The query phrase is now an Ack::Speak routed through the confirmation seam to Piper, which delivers the same audible outcome the scenario intended (Piper, not a canned WAV). Spec is stale; grade kept minor. (run `run3-remaining-user-facing`)
+- **minor** `voice-timers/resume-a-paused-timer`
+  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: The scenario's envelope clause describes the pre-July-8 design in which the WAV filename was returned in the result JSON. Commit 26d2b446 deliberately removed that field because nothing ever played it (recorded bug .scratch/timer-improvements/01, fixed), and moved the ack onto the confirmation seam, which now dispatches the bare canned id to the satellite. The audible behaviour the scenario was meant to guarantee now holds; only the stale envelope wording is wrong. Grade kept minor (user-audible behaviour matches). (run `run3-remaining-user-facing`)
+- **minor** `voice-timers/second-timer-adds-instead-of-replacing`
+  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: The scenario's envelope clause describes the pre-July-8 design in which the WAV filename was returned in the result JSON. Commit 26d2b446 deliberately removed that field because nothing ever played it (recorded bug .scratch/timer-improvements/01, fixed), and moved the ack onto the confirmation seam, which now dispatches the bare canned id to the satellite. The audible behaviour the scenario was meant to guarantee now holds; only the stale envelope wording is wrong. Grade kept minor (user-audible behaviour matches). (run `run3-remaining-user-facing`)
+- **minor** `voice-timers/set-a-10-minute-timer-from-voice`
+  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: The scenario's envelope clause describes the pre-July-8 design in which the WAV filename was returned in the result JSON. Commit 26d2b446 deliberately removed that field because nothing ever played it (recorded bug .scratch/timer-improvements/01, fixed), and moved the ack onto the confirmation seam, which now dispatches the bare canned id to the satellite. The audible behaviour the scenario was meant to guarantee now holds; only the stale envelope wording is wrong. Grade kept minor (user-audible behaviour matches). (run `run3-remaining-user-facing`)
+
+## wake-word-loop (2 gaps, 0 major, of which 0 have no test at all)
+
+- **minor** `wake-word-loop/first-window-no-speech-posts-cancel-when-late-boop-is-suppressed`
+  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: The missing-boop half of the scenario holds: alsa mode with no boop gives GIVE_UP with cancel_listen and no second window. The fixture half was never consistent with the spec. The parent requirement only asks for a cancel after a /listening/start, and the sibling fixture scenario says fixture mode never sends /listening/start. The commit that introduced the scenario built the gate alsa-only on purpose, and a dedicated test pins that fixture mode does not cancel. Grade stays minor because fixture mode is a test harness. (run `run1-core-voice`)
+- **minor** `wake-word-loop/live-mode-wake-stop-pauses-captures-plays-tick-defers-ack-gets-cancelled-by-canned-stop-does-not-unpause`
+  - Unproven: the whole scenario (no test found). Never assessed: the scenario is in no run file (added or renamed after the passes)
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: Not assessed. Find the code from the scenario text; if an honest test is red on unchanged code, it is an out-trade. (run `none`)
+
+## wakeword-packaging (4 gaps, 0 major, of which 0 have no test at all)
+
+- **minor** `wakeword-packaging/aliased-capture-device-opens-cleanly-inside-the-container`
+  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: The C50 alias was removed by deliberate commits that followed an archived hardware-swap change; the spec predates both and was never updated (the swap change's delta targeted wake-word-loop only). The behaviour the scenario protects (an aliased device enumerated by PortAudio and opened without ValueError) still applies to the current aliases, so the scenario is corrected to the shipped alias rather than removed. The name remains true. The parent requirement prose (hw_C50/plug_C50 examples) is equally stale. (run `run5-infra-b`)
+- **minor** `wakeword-packaging/canned-cue-directory-constant-is-importable-for-tests`
+  - Unproven: the whole scenario (no test found). Never assessed: the scenario is in no run file (added or renamed after the passes)
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: Not assessed. Find the code from the scenario text; if an honest test is red on unchanged code, it is an out-trade. (run `none`)
+- **minor** `wakeword-packaging/earcon-asset-is-present-in-the-built-container-image-at-the-runtime-path`
+  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: The /opt/radiobox/assets path belonged to the retired wake earcon; deliberate later changes (f65048ca, add-wake-boop-cue) moved the boop into the canned-cue set shipped at /opt/radiobox/canned/, which the current wake-word-loop spec already requires. The scenario's path and audio format were never updated. The name ('earcon asset ... at the runtime path') remains true of the boop cue, so it is kept; the WAV-format clause is corrected to what is committed rather than asserting a sample rate. (run `run5-infra-b`)
+- **minor** `wakeword-packaging/no-earcon-plays-on-wake-detection`
+  - Unproven: the whole scenario (no test found). Never assessed: the scenario is in no run file (added or renamed after the passes)
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: Not assessed. Find the code from the scenario text; if an honest test is red on unchanged code, it is an out-trade. (run `none`)
+
+## weather-forecast (3 gaps, 0 major, of which 0 have no test at all)
+
+- **minor** `weather-forecast/the-prose-call-carries-no-tools`
+  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: The core of the scenario (no tools and no tool_choice) still holds. Only the response-shape clause is wrong. A deliberate, well-explained commit (c52a8c22) moved chat_text to the native /api/chat endpoint to get think:false. That endpoint returns message.content. The spec text predates the fix and was carried forward unchanged. The positive reason is the recorded production failure (empty prose under the OpenAI-compatible endpoint). The requirement prose at spec.md:136 ('POST /v1/chat/completions') needs the same correction. I kept the grade at minor. (run `run2-content-and-skills`)
+- **minor** `weather-forecast/weather-here-does-not-populate-location`
+  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: This has the same root cause as the 'What's the weather' row. The scenario's real point is that Gemma leaves `location` out of the tool call for 'here' / 'in town' and the household default is served. Both still hold. Only the 'intent.args.location is absent' clause is wrong. It was added by the 2026-05-24 location-override change, and that change's own envelope requirement, its design decision, the activations-buffer spec and a test from 2026-05-13 all contradict it. intent.args is activation_args, which carries the served default. The name stays accurate because it is about the tool call, so it is unchanged. I kept the grade at minor. (run `run2-content-and-skills`)
+- **minor** `weather-forecast/what-s-the-weather-routes-to-weather-query-today-with-no-location`
+  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
+  - Implemented at: (not listed: see the reason below)
+  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
+  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: intent.args in the activation record is exactly the outcome's activation_args. Since the original weather skill (2026-05-13), activation_args has carried the resolved location, and a test checks this. The activations-buffer spec and this spec's own 'Default-location query envelope is unchanged' scenario both require it. The location-override change then added 'intent.args.location is absent' to the routing scenarios. It also said the envelope was unchanged and never touched the code. So the clause was never implementable alongside the rest of the spec. The positive evidence (design decision, envelope scenario, activations-buffer scenario, long-standing test) all says the code is the intended behaviour. The requirement prose at spec.md:16 ('when absent, the field SHALL be omitted from intent.args') needs the same correction. I kept the grade at minor. (run `run2-content-and-skills`)
 
 ## Set aside (102)
 

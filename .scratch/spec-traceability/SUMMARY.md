@@ -3,16 +3,16 @@
 Date: 2026-11-22. Covers the pilot and runs 1 to 5, 2026-11-21 to 2026-11-22.
 Per-run detail: the `REPORT-*.md` files beside this one.
 
-## Where it stands now (2026-11-24, after lanes run 4)
+## Where it stands now (2026-11-24, after lanes run 5)
 
 The rest of this file describes the first pass as it ended on 2026-11-22.
 Since then:
 
 | | First pass | Now |
 |---|---|---|
-| Scenarios linked to a test | 435 | 1228 |
-| of which the test was mutation-tested | 0 | 792 |
-| Test gaps | 873 | 4 (none major) |
+| Scenarios linked to a test | 435 | 1232 |
+| of which the test was mutation-tested | 0 | 796 |
+| Test gaps | 873 | 0 of the original list; 148 newly listed (see below) |
 | Set aside (`SET-ASIDE.tsv`) | 0 | 102: 81 cannot be proven offline, 21 are ticketed or parked out-trades |
 
 - **Defects.** Both major ones and 24 of the 26 minor ones are fixed on
@@ -22,9 +22,17 @@ Since then:
 - **Test gaps.** Closed by writing the missing test, mutation-testing it and
   linking it: 34 scenarios by the serial scratch loop (batch 1), 220 by
   parallel run 1, 222 by parallel run 2, 174 by parallel run 3 and 118 by
-  parallel run 4 (4 lanes each). The 4 gaps left are scenarios run 4 showed
-  to be wrong and that were corrected afterwards; nothing has tried them
-  against the new text yet. The parallel workflow is
+  parallel run 4 (4 lanes each) and the last 4 by run 5. Every gap the
+  classify stage listed is now linked or set aside.
+- **148 more gaps, listed on 2026-11-24.** The 439 scenarios still unlinked
+  were counted against what each pass had decided, and two groups were in no
+  list: 124 scenarios whose text was corrected (first pass and lanes) and
+  that no test has been checked against since, and 24 that no pass assessed
+  (added or renamed afterwards). `tools/gen_test_gaps.py` now lists both in
+  `TEST-GAPS.md`. The other unlinked scenarios are accounted for: 134 cannot
+  be checked from the repo, 102 are set aside, 34 are parked, 8 belong to
+  open changes, 9 are corrections that were refuted, parked or deferred, and
+  4 are minor defects from the first pass that are still open or parked. The parallel workflow is
   `.claude/workflows/test-gap-lanes.js`: jj workspaces ("lanes") under
   `~/radiobox-lanes`, planned by `tools/make_lanes.py`, folded into `main` by
   the main session. No gap graded major is left on the work list: each is
