@@ -1,0 +1,14 @@
+{
+ "capability": "pi-deployment",
+ "chunk": "lanes-run4",
+ "rows": [
+  {
+   "scenario_id": "pi-deployment/idempotent-deploy-does-not-prune",
+   "verdict": "spec-wrong",
+   "grade": "minor",
+   "reasoning": "A dirty service gets a `<sha>-dirty-<epoch>` rev with a fresh epoch on every run (image_delivery/tasks/main.yml:94-96, :113-121), as the requirement prose and the scenario 'dirty WhatsApp working tree still busts the cache each deploy' say. So an unchanged but dirty tree re-ships and prunes on the second run; only a clean tree is idempotent.",
+   "proposed_spec_text": "#### Scenario: Idempotent deploy does not prune\n\n- **WHEN** `make deploy-pi` runs twice in succession against an unchanged, clean (fully committed) working tree\n- **THEN** the second run's PLAY RECAP shows `changed=0` for the `image_delivery` role\n- **AND** no `prune <service> tarballs` handler fires on the second run\n- **AND** `/var/cache/radiobox/images/` is byte-identical between the two runs\n\n(A dirty tree is not idempotent by design: each run gives a dirty service a new `<sha>-dirty-<epoch>` tag, so its image is re-shipped and its older tarballs are pruned.)",
+   "by": "claude (main session), 2026-11-24, from the lanes run 4 set-aside evidence"
+  }
+ ]
+}

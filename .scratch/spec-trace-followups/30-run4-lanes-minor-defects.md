@@ -1,0 +1,117 @@
+# Four minor defects found while writing the missing tests (lanes run 4)
+
+Status: ready-for-agent (2026-11-24 — four independent units, each specified and offline-verifiable; do one per iteration)
+Priority: low
+Reported: 2026-11-24
+Reporter: claude (test-gap lanes run 4, workflow run `wf_0c948834-d7e`; evidence per scenario in `.scratch/spec-traceability/SET-ASIDE.tsv`)
+
+In each unit the spec is right and the code does not do it: an honest test
+was red on unchanged code. Do not edit `openspec/specs/` from this ticket.
+
+For every unit: failing test first, mutation-test it, tag the test with the
+scenario id, record it with `python3 scripts/spec_trace.py apply` and
+`promote --method mutation`, and remove the scenario's line from
+`SET-ASIDE.tsv`.
+
+## Unit 1 — a failed weather fetch is recorded as a success
+
+Scenario: `weather-forecast/open-meteo-5xx-is-treated-as-fetch-failure`.
+
+The spec says the activation record reflects `state: "fetch_failed"`, and the
+requirement ("Fetch failure speaks an error template") says the record SHALL
+carry `state: "fetch_failed"` and an error field. The spoken part is right:
+the error template is spoken and no prose call reaches Ollama. The record is
+not: with open-meteo answering 500, the persisted activation is
+`{"intent": {..., "command": "weather_query"}, "outcome": "success", ...}`
+with no state and no error. `serialize_event`
+(`crates/radiobox-orchestrator/src/activations.rs:200-260`) writes only an
+`Outcome` (success / error / refused) and an optional error, and the
+fetch-failure branch (`src/skills/weather/dispatch.rs:126-140`) returns
+`Ok(weather_outcome(...))`. `fetch_failed` appears only in the HTTP response's
+`result.state`.
+
+Effect: the nightly voice-turn audit counts a failed weather turn as a
+success.
+
+Build: make the fetch-failure turn record a non-success outcome with an error
+naming `fetch_failed`. Check how the other weather failure states
+(`gemma_error`, geocode failures) are recorded and treat them the same way;
+say in the report if they have the same gap.
+
+Test surface: `crates/radiobox-orchestrator/tests/` with the open-meteo stub
+answering 500, a Piper capture stub and activations enabled (the lane's
+attempt did exactly this through `/listen`); read the persisted record.
+
+## Unit 2 — the answer plays over a deferred ack that is still playing
+
+Scenario: `wake-word-loop/result-arrives-after-deferred-ack-has-started-playing`.
+
+The spec says that when `/play-canned/<id>` arrives while the deferred ack is
+mid-playback, the ack is not stopped and the result WAV plays after the ack
+completes. The first two clauses hold (the ack is not stopped;
+`ack.fired_then_result_inside_window` is logged with `elapsed_ms`). The third
+does not: `canned.play_canned_by_id` starts a new daemon thread at once
+(`satellite/src/canned.py:185-191`), and nothing serialises it against the
+ack. `_result_lock` (`satellite/src/audio_playback.py:71`) tracks only result
+processes; the ack is played untracked. A slow-turn test shows the result
+starting and ending while the ack is still held mid-play.
+
+What someone hears: when the answer arrives in the second or so after "one
+moment" starts, the two play on top of each other.
+
+Build: make a canned result wait for an in-flight deferred ack to finish
+before it starts. Do not stop the ack. Keep the existing log line. Check the
+other result path (`/play` with a WAV body) and say in the report whether it
+has the same overlap; fix it in the same unit only if it is the same few
+lines.
+
+Test surface: `satellite/tests/` (pytest), with the player stubbed so the ack
+can be held mid-play; assert the result's start comes after the ack's end.
+Needs a wakeword-image deploy to take effect.
+
+## Unit 3 — satellite `/health` gives no reason when the orchestrator is unreachable
+
+Scenario: `wake-word-loop/orchestrator-unreachable-is-reported-as-degradation-not-process-failure`.
+
+The spec says the response includes an explanatory `reason` or an equivalent
+degraded diagnostic. `satellite/src/health.py` sets `reason` only for a
+stalled audio loop (`result["reason"] = "audio_loop_stalled"`, about line
+100). In the unreachable case the except branch (about line 123) logs at
+debug and leaves `orchestrator.reachable = false` with nothing else. The
+other clauses hold (HTTP 200, `running`, `audio_loop_alive`).
+
+Build: add a diagnostic for the unreachable case that does not collide with
+`audio_loop_stalled` when both are true (for example
+`orchestrator.error` with the exception class, or a `reason` list). Check
+what reads `/health` first: `deploy/satellite/health-check.sh` and the
+verification role parse this body, and their fixtures must still pass.
+
+Test surface: `satellite/tests/` (pytest), orchestrator URL pointed at a
+closed port.
+
+## Unit 4 — `radiobox say` prints no result for a live-radio play
+
+Scenario: `speech-understanding/text-utterance-drives-the-same-pipeline-over-say`.
+
+The spec says the CLI prints `heard_text` and the playback result, the same
+for `say` and `listen`. For `play_live_radio` it prints only
+`Heard: play Radio 4`. `print_voice_result`
+(`crates/radiobox-orchestrator/src/main.rs:451`) hands every tool but
+`playback_control` to `print_play_result` (about `:425-449`), which prints
+only when the result has `tier` and `title`, a non-empty `stream_url`, or
+`playback_status == "ok"`. The live-radio result built at
+`crates/radiobox-orchestrator/src/skills/bbc.rs:933-941` has none of these
+(the resolver's `contracts/resolver/play/live-radio.json` carries no `tier`).
+The other clauses hold: the `/say` body is `{text}`, `say` and `listen` give
+the same tool and result apart from `heard_text`, and the tool name is not
+printed.
+
+Build: print the state and title (or station) for a play result that has
+them, whatever the tier. Developer CLI only; nothing on the Pi changes.
+
+Test surface: the lane's approach worked: the real router in dry-run behind a
+recording middleware, then the real `radiobox say` and `radiobox listen`
+binaries run against it (`crates/radiobox-orchestrator/tests/`).
+
+## Comments
+

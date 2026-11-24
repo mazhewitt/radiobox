@@ -1,0 +1,14 @@
+{
+ "capability": "waste-collection-schedule",
+ "chunk": "lanes-run4",
+ "rows": [
+  {
+   "scenario_id": "waste-collection-schedule/karton-past-end-of-year",
+   "verdict": "spec-wrong",
+   "grade": "minor",
+   "reasoning": "Karton's last 2026 date is 2026-12-03 (data/waste/kuesnacht_2026.yaml:25); 2026-12-10 is Papier's last date (:35).",
+   "proposed_spec_text": "#### Scenario: Karton — past end of year\n- **WHEN** today is 2027-01-05 and only `kuesnacht_2026.yaml` is embedded\n- **THEN** the skill replies \"I don't have collection dates after 2026-12-03. The waste calendar needs updating for 2027.\" (or analogous prose)",
+   "by": "claude (main session), 2026-11-24, from the lanes run 4 set-aside evidence"
+  }
+ ]
+}

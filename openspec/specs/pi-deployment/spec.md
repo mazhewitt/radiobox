@@ -269,10 +269,12 @@ The image-tag scheme (`<git-short-sha>` for clean trees, `<git-short-sha>-dirty-
 
 #### Scenario: Idempotent deploy does not prune
 
-- **WHEN** `make deploy-pi` runs twice in succession against an unchanged working tree
+- **WHEN** `make deploy-pi` runs twice in succession against an unchanged, clean (fully committed) working tree
 - **THEN** the second run's PLAY RECAP shows `changed=0` for the `image_delivery` role
 - **AND** no `prune <service> tarballs` handler fires on the second run
 - **AND** `/var/cache/radiobox/images/` is byte-identical between the two runs
+
+(A dirty tree is not idempotent by design: each run gives a dirty service a new `<sha>-dirty-<epoch>` tag, so its image is re-shipped and its older tarballs are pruned.)
 
 #### Scenario: Load failure preserves rollback tarballs
 

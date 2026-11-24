@@ -161,7 +161,7 @@ Failure isolation: a Mr. Green API outage MUST NOT affect municipal-stream answe
 
 #### Scenario: Karton — past end of year
 - **WHEN** today is 2027-01-05 and only `kuesnacht_2026.yaml` is embedded
-- **THEN** the skill replies "I don't have collection dates after 2026-12-10. The waste calendar needs updating for 2027." (or analogous prose)
+- **THEN** the skill replies "I don't have collection dates after 2026-12-03. The waste calendar needs updating for 2027." (or analogous prose)
 
 #### Scenario: `next_any` — all municipal streams exhausted but Mr. Green is current
 - **WHEN** today is past the last scheduled date for every municipal stream, and the Mr. Green API returns valid future dates

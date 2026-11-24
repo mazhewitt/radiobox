@@ -629,7 +629,7 @@ The tick and the deferred ack SHALL share the canned-ack ALSA sink (the `plug_C5
 - **WHEN** the satellite is built and the asset `sounds/canned/tick.wav` is committed
 - **THEN** the tick WAV duration SHALL be ≤120 ms
 - **AND** the tick WAV's dominant pitch contour SHALL be descending (peak frequency at the start, lower at the end)
-- **AND** the boop WAV's dominant pitch contour SHALL remain rising (unchanged from today)
+- **AND** the boop WAV SHALL remain a steady tone of about 880 Hz (unchanged from today; its pitch neither rises nor falls)
 - **AND** the tick WAV's centre frequency SHALL differ from the boop WAV's centre frequency by ≥200 Hz
 - **AND** the tick WAV's amplitude envelope SHALL be percussive (fast attack, fast decay) — not the sustained sine of the boop
 

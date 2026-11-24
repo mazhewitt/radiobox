@@ -1,0 +1,14 @@
+{
+ "capability": "wake-word-loop",
+ "chunk": "lanes-run4",
+ "rows": [
+  {
+   "scenario_id": "wake-word-loop/tick-is-sonically-distinct-from-the-boop",
+   "verdict": "spec-wrong",
+   "grade": "minor",
+   "reasoning": "scripts/gen-boop.py:25,:40 generates a constant 880 Hz sine; sounds/canned/boop.wav measures about 875 Hz in every 20 ms window. The boop was never rising. Every other clause holds.",
+   "proposed_spec_text": "#### Scenario: Tick is sonically distinct from the boop\n\n- **WHEN** the satellite is built and the asset `sounds/canned/tick.wav` is committed\n- **THEN** the tick WAV duration SHALL be ≤120 ms\n- **AND** the tick WAV's dominant pitch contour SHALL be descending (peak frequency at the start, lower at the end)\n- **AND** the boop WAV SHALL remain a steady tone of about 880 Hz (unchanged from today; its pitch neither rises nor falls)\n- **AND** the tick WAV's centre frequency SHALL differ from the boop WAV's centre frequency by ≥200 Hz\n- **AND** the tick WAV's amplitude envelope SHALL be percussive (fast attack, fast decay) — not the sustained sine of the boop",
+   "by": "claude (main session), 2026-11-24, from the lanes run 4 set-aside evidence"
+  }
+ ]
+}

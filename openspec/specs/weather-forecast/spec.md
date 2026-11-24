@@ -208,7 +208,7 @@ Per-horizon template shapes:
 
 - **`Today`**: `"In <location> today, the high is <hi> degrees, low <lo>, with <description>."`
 - **`Tomorrow`**: `"Tomorrow in <location>, the high is <hi> degrees, low <lo>, with <description>."`
-- **`ThisWeek`**: `"In <location> this week, highs around <X>, lows around <Y>, <rain-clause>."` where `<rain-clause>` is `"with rain on some days"` if any day has `precipitation_mm >= 1.0`, otherwise `"mostly dry"`.
+- **`ThisWeek`**: `"In <location> this week, highs around <X> degrees, lows around <Y>, <rain-clause>."` where `<rain-clause>` is `"with rain on some days"` if any day has `precipitation_mm >= 1.0`, otherwise `"mostly dry"`.
 
 The skill SHALL log a `weather: Gemma prose call failed` or `weather: Gemma prose call timed out` warning before falling back, so the rate of template-fallbacks is observable.
 
@@ -231,7 +231,7 @@ The activation record SHALL still carry `state: "ok"` when the template is used 
 #### Scenario: This-week template uses the uniform shape
 
 - **WHEN** the template renders a five-day forecast where at least one day has `precipitation_mm >= 1.0`
-- **THEN** the rendered sentence has the shape `"In <location> this week, highs around <X>, lows around <Y>, with rain on some days."`
+- **THEN** the rendered sentence has the shape `"In <location> this week, highs around <X> degrees, lows around <Y>, with rain on some days."`
 - **AND** does NOT use the `"mostly dry"` clause
 
 #### Scenario: This-week template uses the dry clause when all days are dry

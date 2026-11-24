@@ -1,0 +1,14 @@
+{
+ "capability": "voice-timers",
+ "chunk": "lanes-run4",
+ "rows": [
+  {
+   "scenario_id": "voice-timers/stop-with-no-chime-stops-the-radio-as-today",
+   "verdict": "spec-wrong",
+   "grade": "minor",
+   "reasoning": "The wake phrase is stripped in normalisation and the bare \"stop\" is claimed by the stop regex before any LLM call (skills/playback_control/mod.rs:99). The model never sees this utterance.",
+   "proposed_spec_text": "#### Scenario: Stop with no chime stops the radio as today\n\n- **WHEN** no chime is playing\n- **AND** radio is playing\n- **AND** the user says \"Hey Jarvis, stop\"\n- **THEN** the playback-control stop regex claims the bare \"stop\" that is left once the wake phrase is stripped, as `playback_control(action=\"stop\")`, with no LLM call\n- **AND** the orchestrator skips the chime override and dispatches the existing playback-stop path\n- **AND** the timer state is unaffected",
+   "by": "claude (main session), 2026-11-24, from the lanes run 4 set-aside evidence"
+  }
+ ]
+}

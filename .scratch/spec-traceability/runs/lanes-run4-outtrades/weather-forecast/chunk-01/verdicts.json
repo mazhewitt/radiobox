@@ -1,0 +1,14 @@
+{
+ "capability": "weather-forecast",
+ "chunk": "lanes-run4",
+ "rows": [
+  {
+   "scenario_id": "weather-forecast/this-week-template-uses-the-uniform-shape",
+   "verdict": "spec-wrong",
+   "grade": "minor",
+   "reasoning": "skills/weather/format.rs:42 renders \"highs around {hi} degrees, lows around {lo}, {rain_clause}.\", in line with the Today and Tomorrow shapes, which write \"degrees\" out.",
+   "proposed_spec_text": "#### Scenario: This-week template uses the uniform shape\n\n- **WHEN** the template renders a five-day forecast where at least one day has `precipitation_mm >= 1.0`\n- **THEN** the rendered sentence has the shape `\"In <location> this week, highs around <X> degrees, lows around <Y>, with rain on some days.\"`\n- **AND** does NOT use the `\"mostly dry\"` clause",
+   "by": "claude (main session), 2026-11-24, from the lanes run 4 set-aside evidence"
+  }
+ ]
+}

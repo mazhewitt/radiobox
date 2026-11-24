@@ -202,7 +202,7 @@ While a timer chime is actively playing, the orchestrator SHALL interpret Gemma'
 - **WHEN** no chime is playing
 - **AND** radio is playing
 - **AND** the user says "Hey Jarvis, stop"
-- **THEN** Gemma resolves to `playback_control(action="stop")`
+- **THEN** the playback-control stop regex claims the bare "stop" that is left once the wake phrase is stripped, as `playback_control(action="stop")`, with no LLM call
 - **AND** the orchestrator skips the chime override and dispatches the existing playback-stop path
 - **AND** the timer state is unaffected
 
