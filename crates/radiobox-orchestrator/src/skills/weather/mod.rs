@@ -36,6 +36,8 @@ mod clock;
 pub(crate) mod dispatch;
 mod format;
 #[cfg(test)]
+mod gemma_error_and_week_template_tests;
+#[cfg(test)]
 mod gemma_timeout_tests;
 #[cfg(test)]
 mod geocode_bias_tests;
