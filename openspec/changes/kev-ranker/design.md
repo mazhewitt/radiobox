@@ -182,25 +182,32 @@ Orchestrator tests that need a ranker answer run an axum stub that serves `/v1/s
 
 ## Rollback
 
-Proposed: one setting. `RADIOBOX_RANKER_BACKEND=gemma` in inventory and a redeploy put the ranker back on today's Gemma call with today's semantics: a pick plays at any score, no bands, no `unsure`. The Kev service can stay running. This is a manual switch. Nothing falls back to Gemma at run time (decision 5).
+One setting (decided 2026-11-24). `RADIOBOX_RANKER_BACKEND=gemma` in inventory and a redeploy put the ranker back on today's Gemma call with today's semantics: a pick plays at any score, no bands, no `unsure`. The Kev service can stay running. This is a manual switch. Nothing falls back to Gemma at run time (decision 5).
 
-Keeping the Gemma ranker costs about 180 lines in `ranker.rs` plus its tests, and it is a second path that will rot. Whether to delete it after a settling period is open question 1.
+Keeping the Gemma ranker costs about 180 lines in `ranker.rs` plus its tests, and it is a second path that will rot. Decided 2026-11-24: it stays for two weeks of prod data, then a follow-up change deletes it.
 
 ## Risks / Trade-offs
 
-- **An answered question can be refused.** A `PickFrom` answer re-enters by re-resolving the chosen label (`crates/radiobox-orchestrator/src/http/listen/follow_up.rs:145-170`; "BBC's title-shaped ids ignore it and keep resolving the label"). That turn is a follow-up, so if Kev is mid-band on the label, it is refused (`bbc.rs:844-857`). With Gemma that turn played at any score. Exact titles usually score high (query "pm" → "PM" at 0.71 to 0.87), but "more or less" scored `none` at 0.415 in one order. See open question 2.
+- **An answered question can be refused.** A `PickFrom` answer re-enters by re-resolving the chosen label (`crates/radiobox-orchestrator/src/http/listen/follow_up.rs:145-170`; "BBC's title-shaped ids ignore it and keep resolving the label"). That turn is a follow-up, so if Kev is mid-band on the label, it is refused (`bbc.rs:844-857`). With Gemma that turn played at any score. Exact titles usually score high (query "pm" → "PM" at 0.71 to 0.87), but "more or less" scored `none` at 0.415 in one order. Decided 2026-11-24: an answer that matches an offered candidate skips the ranker (task 5.7), which removes this risk for answers.
 - **Thin evidence for the thresholds.** The two wrong plays come from one query. The thresholds are settings and p is logged.
 - **Order sensitivity.** 3 of 22 queries changed their pick with option order in the spike. The client sends the resolver's score order, which is stable for a given result.
 - **Shared instance.** A Kev crash takes the ranker down for prod and for `test-all` at once. The probe and alert cover prod; `test-all` will show it as a red run.
 - **Kev is a young, single-author project.** The commit and weights are pinned and nothing updates them automatically.
 - **Memory.** Kev adds 9.3 GB on a 96 GB Studio that also runs Gemma (up to 22 GB), the dev VM (about 17 GB) and the ASR (about 3.4 GB).
 
+## Decided 2026-11-24 (Maz)
+
+Maz accepted the proposed default for each question below. Questions 1 to 3 were put to him directly; 6 and 7 were accepted with them as the draft's defaults.
+
+1. **The Gemma ranker stays behind `RADIOBOX_RANKER_BACKEND`** until two weeks of prod data show the bands work. A follow-up change then deletes it.
+2. **An answer to a ranker question skips the ranker.** On a follow-up turn whose `follow_up_candidate_id` matches a candidate in the re-fetched shortlist by `programme_id`, that candidate is taken as `Confident` without calling Kev. The user has already chosen. Without this, a mid-band answer would be refused, because a follow-up turn cannot open another window. Task 5.7.
+3. **The code default for `RADIOBOX_RANKER_BACKEND` is `gemma` while the change lands**, so tests and hosts move one at a time. It changes to `kev` when the change is archived.
+6. **The dashboard panels are added now** (task 7.3): a `ranker_p` histogram and a `ranker_band` breakdown in `radiobox-on-demand-ranking.json`. Re-cutting the bands is the reason p is logged.
+7. **The requirement keeps its name** ("On-demand resolution produces one verdict, and confirms the no-opinion paths") so the archive is a plain MODIFIED. A later tidy-up may rename it.
+
 ## Open questions
 
-1. **Delete the Gemma ranker, or keep it behind `RADIOBOX_RANKER_BACKEND`?** Proposed: keep it until two weeks of prod data show the bands work, then delete it in a follow-up change. Maz to decide.
-2. **Should an answer to a ranker question skip the ranker?** Proposed default: on a follow-up turn whose `follow_up_candidate_id` matches a candidate in the re-fetched shortlist by `programme_id`, take that candidate as `Confident` without calling Kev. The user has already chosen. This is a behaviour change on the answer path that the decisions do not cover.
-3. **Code default for `RADIOBOX_RANKER_BACKEND`.** Proposed `gemma` while the change lands, so tests and hosts move one at a time. Change it to `kev` when the change is archived?
+These two are facts to find, not decisions. The tasks named settle them.
+
 4. **Dev VM URL.** The VM now runs on the Studio. Is the Studio's LAN address (`192.168.1.117:8009`) reachable from the Fusion NAT guest, or should the VM use the NAT host address (`192.168.158.1:8009`), as `radiobox_asr_url` does? Checked in task 1.4. The `ci_vms` group (`group_vars/ci_vms.yml`) also needs a value or `gemma`.
 5. **Does `kev.serve` at `0fe8fc97` have a health route and the flags assumed in D7** (`--host`, `--port`, temperature)? Task 1.1 checks. If there is no `/health`, `GET /v1/models` is the health check.
-6. **Dashboard.** Add a `ranker_p` histogram and a `ranker_band` breakdown to `radiobox-on-demand-ranking.json` now, or wait until the bands are re-cut? Proposed: now (task 7.3), because re-cutting the bands is the reason p is logged.
-7. **Requirement name.** The `content-resolution` requirement "On-demand resolution produces one verdict, and confirms the no-opinion paths" now has three triggers. The delta keeps the name so the archive is a plain MODIFIED; rename it in a later tidy-up?

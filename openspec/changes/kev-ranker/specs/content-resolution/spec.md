@@ -126,6 +126,8 @@ The orchestrator's on-demand path SHALL collapse to exactly one of three verdict
 - `Ambiguous { pick, alternatives }` SHALL open a closed, candidate-backed `PickFrom` clarification over the shortlist already in hand at the decision point, and SHALL NOT play anything until the user answers.
 - `Nothing` SHALL refuse as `unknown_entity`.
 
+An answer to a `PickFrom` clarification is the user's own choice. When the answered candidate is still in the shortlist the resolver returns for it (matched by `programme_id`), the orchestrator SHALL treat it as `Confident` and SHALL NOT ask the ranker again. Without this rule an unsure ranker answer on the answer turn would be refused, because a follow-up turn cannot open another window.
+
 The ranker's confidence SHALL be split into three bands by two thresholds, the **play threshold** (default 0.6) and the **ask threshold** (default 0.4), both configurable without a code change:
 
 | Ranker's top choice | Verdict |
@@ -250,6 +252,14 @@ An unanswered clarification SHALL play nothing. Treating silence as tacit assent
 - **THEN** the orchestrator re-enters the originating skill on a new epoch and plays that candidate
 - **WHEN** the reply resolves to an id that was not offered
 - **THEN** it is discarded and nothing plays
+
+#### Scenario: An answer to the question plays the chosen candidate without asking the ranker again
+
+- **GIVEN** the box asked "I'm not sure. Did you mean A, B, or C?" and the user answered with one of the offered titles
+- **AND** that candidate is in the shortlist the resolver returns for the answer, matched by `programme_id`
+- **WHEN** the answer turn resolves
+- **THEN** the chosen candidate plays
+- **AND** no ranker request is made for that turn, even where the ranker would have been unsure of the title on its own
 
 #### Scenario: Silence plays nothing
 

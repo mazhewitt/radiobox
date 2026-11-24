@@ -454,3 +454,11 @@ laptop file gives the same numbers):
   2026-11-11).
 
 ## Comments
+
+- 2026-11-24 (Maz): the proposal's open questions are answered with its proposed
+  defaults, recorded in `openspec/changes/kev-ranker/design.md` ("Decided 2026-11-24"):
+  the Gemma ranker stays behind a rollback setting for two weeks of prod data; an
+  answer to "did you mean" skips the ranker; the code default is `gemma` until the
+  change is archived; the dashboard panels are added now. Two facts are left to tasks
+  1.1 and 1.4 (Kev's health route and flags; which address the dev VM uses).
+  `kev-ranker` task 1.1 is the next step and needs no human.

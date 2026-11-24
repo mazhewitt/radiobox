@@ -2,7 +2,7 @@ Tasks run in order. Each numbered group is one agent-sized unit unless marked **
 
 ## 0. Decisions owed before code
 
-- [ ] 0.1 **[human]** Maz answers the open questions in `design.md` (1 to 6), or accepts the proposed defaults. Record the answers in `design.md`.
+- [x] 0.1 **[human]** Maz answers the open questions in `design.md` (1 to 6), or accepts the proposed defaults. Record the answers in `design.md`. Done 2026-11-24: the proposed defaults are accepted (`design.md`, "Decided 2026-11-24"). Questions 4 and 5 are facts, settled by tasks 1.4 and 1.1.
 
 ## 1. Kev service on the Studio (mac-studio)
 
@@ -39,7 +39,7 @@ Tasks run in order. Each numbered group is one agent-sized unit unless marked **
 - [ ] 5.4 RED: log contract. Update `level4_http_e2e.rs::on_demand_rank_path_log_contract_is_unchanged` (or add a sibling) so the rank events carry `ranker`, `ranker_choice`, `ranker_p`, `ranker_band` on Kev answers and none of them on transport or malformed failures, and the `rank_path` value set is unchanged.
 - [ ] 5.5 GREEN: emit the attributes on both events (`on_demand.rs:501-525`).
 - [ ] 5.6 Move the existing ranker tests that stub `/api/chat` for ranking onto the Kev stub with `RADIOBOX_RANKER_BACKEND=kev`: `tests/level4_http_e2e.rs`, `tests/content_resolution_ollama_unreachable.rs`, `tests/content_resolution_low_confidence_not_found.rs`, `tests/content_resolution_llm_ranked_plausible_subset.rs`, `src/on_demand_tests.rs`. Keep one Gemma-backend test per outcome while the rollback setting exists.
-- [ ] 5.7 Only if Maz accepts open question 2: RED then GREEN, a `PickFrom` answer whose `follow_up_candidate_id` is in the re-fetched shortlist plays that candidate without calling Kev, even when a Kev stub would answer mid-band.
+- [ ] 5.7 RED then GREEN (decided 2026-11-24): a `PickFrom` answer whose `follow_up_candidate_id` is in the re-fetched shortlist plays that candidate without calling Kev, even when a Kev stub would answer mid-band.
 
 ## 6. Probe, alert and deploy config
 
@@ -52,11 +52,11 @@ Tasks run in order. Each numbered group is one agent-sized unit unless marked **
 
 - [ ] 7.1 Add a Kev reachability check modelled on `deploy/ansible/verify-asr.yml` (TCP connect to `radiobox_kev_url` from the orchestrator host, 3 s), and run it from `verify.yml` for the Pi and the VM. Read-only.
 - [ ] 7.2 Confirm the existing `ranker.status == ok` assertion (`deploy/ansible/roles/verification/tasks/main.yml:1169-1187`) now exercises Kev, and update its failure message to name Kev.
-- [ ] 7.3 Add a `ranker_p` histogram and a `ranker_band` count panel to `deploy/nas/loki-grafana/grafana/dashboards/radiobox-on-demand-ranking.json` (if open question 6 says now).
+- [ ] 7.3 Add a `ranker_p` histogram and a `ranker_band` count panel to `deploy/nas/loki-grafana/grafana/dashboards/radiobox-on-demand-ranking.json` (decided 2026-11-24: now).
 
 ## 8. Spec traceability and local gate
 
-- [ ] 8.1 Tag tests with `// spec: content-resolution/<slug>` and add ledger rows with `python3 scripts/spec_trace.py apply` for the new scenarios: `a-confident-ranker-pick-plays`, `an-unsure-ranker-pick-asks-which-programme-was-meant`, `an-unsure-ranker-pick-is-refused-where-no-window-can-open`, `a-weak-ranker-pick-is-refused-without-asking`, `a-weak-none-is-still-a-refusal`, `the-ranker-s-probability-is-on-every-ranker-log-event`, `the-thresholds-are-settings`, `a-ranker-serving-at-the-wrong-temperature-reports-degraded`.
+- [ ] 8.1 Tag tests with `// spec: content-resolution/<slug>` and add ledger rows with `python3 scripts/spec_trace.py apply` for the new scenarios: `a-confident-ranker-pick-plays`, `an-unsure-ranker-pick-asks-which-programme-was-meant`, `an-unsure-ranker-pick-is-refused-where-no-window-can-open`, `a-weak-ranker-pick-is-refused-without-asking`, `a-weak-none-is-still-a-refusal`, `the-ranker-s-probability-is-on-every-ranker-log-event`, `the-thresholds-are-settings`, `a-ranker-serving-at-the-wrong-temperature-reports-degraded`, `an-answer-to-the-question-plays-the-chosen-candidate-without-asking-the-ranker-again`.
 - [ ] 8.2 Renamed scenarios: move their `spec:` tags and ledger rows. `ambiguous-query-is-resolved-by-llm-ranking-over-the-merged-list` → `ambiguous-query-is-resolved-by-the-ranker-over-the-merged-list`; `llm-returns-no-confident-match` → `the-ranker-finds-no-confident-match`; the three `ollama-unreachable-*` scenarios → `an-unreachable-ranker-*`. Removed: `the-ranker-s-pick-plays-at-any-score` (delete its tags and rows; its tests now prove `a-confident-ranker-pick-plays` or are rewritten).
 - [ ] 8.3 Edited scenarios turn `suspect`. Re-read each linked test against the new text, then `spec_trace.py promote --method human --by <who> <id>` only where it still proves the scenario; otherwise fix the test.
 - [ ] 8.4 `make test-local` green. `python3 scripts/spec_trace.py scan --gate` green. No hand edits to `traceability/baseline.txt`.
