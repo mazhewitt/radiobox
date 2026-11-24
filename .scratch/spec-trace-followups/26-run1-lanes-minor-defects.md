@@ -1,6 +1,6 @@
 # Five minor defects found while writing the missing tests (lanes run 1)
 
-Status: ready-for-agent (units 1-4 landed 2026-11-24; remaining: unit 5 — was: ready-for-agent (units 1-3 landed 2026-11-24; remaining: units 4-5 — was: ready-for-agent (units 1-2 landed 2026-11-24; remaining: units 3-5 — was: ready-for-agent (2026-11-23 — five independent units, each specified and offline-verifiable; do one per iteration))
+Status: done (implemented 2026-11-24) — was: ready-for-agent (units 1-4 landed 2026-11-24; remaining: unit 5 — was: ready-for-agent (units 1-3 landed 2026-11-24; remaining: units 4-5 — was: ready-for-agent (units 1-2 landed 2026-11-24; remaining: units 3-5 — was: ready-for-agent (2026-11-23 — five independent units, each specified and offline-verifiable; do one per iteration))
 Priority: low
 Reported: 2026-11-23
 Reporter: claude (test-gap lanes run 1, workflow run `wf_ac7b5470-5d5`; evidence per scenario in `.scratch/spec-traceability/SET-ASIDE.tsv`)
@@ -101,3 +101,12 @@ that fails when a `/play/chosen` stub is not built from a contract. Tests only.
 - Mutation: 1 mutation inside the diff (helper reverted to `e.to_string()`), all red.
 - Traceability: tagged, apply + promote --method mutation; baseline updated; SET-ASIDE row removed.
 - Gate: `make test-local` exit 0. Deferred: unit 5.
+
+### 2026-11-24 (scratch-loop, opus-implementer + adversarial-critic) — unit 5 landed, issue done
+
+- candidates.rs and the two e2e test files no longer hand-type /play/chosen bodies: http_listen_follow_up.rs returns `contract("play-chosen/tier1-by-pid").with_field("title", title)`; level4_http_e2e.rs returns `contract("play-chosen/tier3")...` for success and `contract("errors/unknown_entity")` for the 404.
+- New guard `crates/radiobox-orchestrator/tests/contract_stub_guard.rs` fails any test stub answering /play/chosen with an inline `json!({`. Critic finding fixed: it now covers wiremock `path("/play/chosen")` mocks, axum `.route(...)` stubs (bracket-matched), `"/play/chosen" =>` match arms and `for route in [...]` loops; plain mentions are ignored; line number fixed for a match on its own line.
+- Tests added: `the_scanner_flags_an_axum_route_with_a_hand_typed_body`, `the_scanner_flags_a_match_arm_and_a_route_loop_with_a_hand_typed_body`.
+- Mutation: 3 mutations inside the diff, all red; widened guard went red on exactly level4_http_e2e.rs:559 and http_listen_follow_up.rs:881 before those were fixed.
+- Ledger row stays verified/mutation; baseline and SET-ASIDE updated. `spec_trace.py scan --gate`: 0 suspect/dangling/orphan. `make test-local` exit 0.
+- Critic findings rebutted: none. Deferred: none.

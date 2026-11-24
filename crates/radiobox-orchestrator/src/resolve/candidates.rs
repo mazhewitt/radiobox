@@ -177,6 +177,7 @@ mod tests {
     use wiremock::matchers::{body_json, method, path};
     use wiremock::{Mock, MockServer, Request, ResponseTemplate};
 
+    use super::super::contracts::{contract, ContractExt};
     use super::super::testutil::test_config;
     use super::*;
 
@@ -192,7 +193,7 @@ mod tests {
     }
 
     fn playing_body() -> Value {
-        json!({ "state": "playing", "title": "More or Less", "source": "tier1" })
+        contract("play-chosen/tier1-by-pid")
     }
 
     #[tokio::test]
@@ -313,13 +314,9 @@ mod tests {
         let mock = MockServer::start().await;
         Mock::given(method("POST"))
             .and(path("/play/chosen"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "state": "playing",
-                "title": "More or Less",
-                "source": "tier1",
-                "programme_id": "b006qshd",
-                "episode_pid": "m0016abc"
-            })))
+            .respond_with(ResponseTemplate::new(200).set_body_json(
+                contract("play-chosen/tier1-by-pid").with_field("episode_pid", json!("m0016abc")),
+            ))
             .mount(&mock)
             .await;
 

@@ -888,12 +888,8 @@ async fn spawn_answer_resolver_stub_marking(phonetic: bool) -> (TestServer, Reso
                         .lock()
                         .unwrap_or_else(|e| e.into_inner())
                         .push(body);
-                    Json(json!({
-                        "state": "playing",
-                        "title": title,
-                        "source": "tier1",
-                        "started_at": "2026-07-28T12:00:00Z"
-                    }))
+                    use radiobox_orchestrator::resolve::contracts::{contract, ContractExt};
+                    Json(contract("play-chosen/tier1-by-pid").with_field("title", title))
                 }
             }),
         )

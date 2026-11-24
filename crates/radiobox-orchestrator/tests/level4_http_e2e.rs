@@ -7,6 +7,7 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use radiobox_orchestrator::config::{Config, SubsystemConfig};
 use radiobox_orchestrator::http;
+use radiobox_orchestrator::resolve::contracts::{contract, ContractExt};
 use radiobox_orchestrator::server::ServerState;
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -562,17 +563,15 @@ async fn spawn_ranking_resolver_stub_counting(
                 if play_chosen_ok {
                     (
                         StatusCode::OK,
-                        Json(json!({
-                            "state": "playing",
-                            "title": "Desert Island Discs",
-                            "source": "tier3",
-                            "started_at": "2026-05-05T12:00:00Z"
-                        })),
+                        Json(
+                            contract("play-chosen/tier3")
+                                .with_field("title", json!("Desert Island Discs")),
+                        ),
                     )
                 } else {
                     (
                         StatusCode::NOT_FOUND,
-                        Json(json!({ "error": { "kind": "unknown_entity", "message": "not found" } })),
+                        Json(contract("errors/unknown_entity")),
                     )
                 }
             }),
