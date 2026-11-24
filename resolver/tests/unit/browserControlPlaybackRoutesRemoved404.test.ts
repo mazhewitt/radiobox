@@ -51,6 +51,7 @@ import {
 } from '../../src/playback.js'
 import { registerBrowserRoutes } from '../../src/browserRoutes.js'
 import { registerPlayRoute } from '../../src/playRoute.js'
+import { registerStatusRoute } from '../../src/statusRoute.js'
 import { __resetZoneStateForTests } from '../../src/zone.js'
 import { wirePlayer, type PlayerWiring } from '../support/playerWiring.js'
 import type { Resolver } from '../../src/resolver/index.js'
@@ -90,6 +91,7 @@ beforeAll(async () => {
   app = Fastify()
   registerBrowserRoutes(app, { debugRoutes: true })
   registerPlayRoute(app, { resolver })
+  registerStatusRoute(app, getState)
   await app.ready()
   initPlaybackDevice(undefined)
   initMpvIpcSocketPath(fakeMpv.socketPath)
@@ -184,6 +186,103 @@ describe('browser-playback routes are removed', () => {
     expect(child.properties.pause).toBe(true)
     expect(child.commands.some((c) => Array.isArray(c.command) && c.command[0] === 'set_property'
       && c.command[1] === 'pause' && c.command[2] === true)).toBe(true)
+    expectNoPageInteraction()
+  })
+})
+
+/** Start More or Less through POST /play against the fake mpv; mpv reports
+ *  a 1800 s duration and playback ticking. */
+async function playThroughPostPlay() {
+  useFakeClock()
+  let done = false
+  const pending = app.inject({ method: 'POST', url: '/play', payload: { kind: 'audio', name: 'More or Less' } })
+    .then((r) => { done = true; return r })
+  const child = await fakeMpv.waitForChild(1)
+  await child.waitForCommand((c) => c.command?.[0] === 'observe_property' && c.command?.[2] === 'media-title')
+  await flushIo()
+  child.emitProperty('duration', 1800)
+  child.play()
+  while (!done) {
+    child.tickPlaybackTime(1)
+    await advance(100)
+  }
+  const played = await pending
+  expect(played.statusCode).toBe(200)
+  await flushIo()
+  return child
+}
+
+describe('mpv-backed playback state and verbs', () => {
+  it('POST /playback/play on a loaded BBC Sounds page answers 404 without looking for a play control', async () => {
+    const res = await app.inject({ method: 'POST', url: '/playback/play' })
+    expect(res.statusCode).toBe(404)
+    expect(res.body).not.toMatch(/playback control not found/i)
+    expect(res.body).not.toMatch(/snapshot|media region/i)
+    expectNoPageInteraction()
+    expect(pageCalls.filter((c) => /getByRole|locator|click|evaluate|accessibility|ariaSnapshot/.test(c))).toEqual([])
+    expect(fakeMpv.children).toHaveLength(0)
+  })
+
+  it('GET /state while mpv plays POST /play content reports playing, mediaTime, duration and source; /playback/state is 404', async () => {
+    await playThroughPostPlay()
+    const res = await drive(app.inject({ method: 'GET', url: '/state' }))
+    expect(res.statusCode).toBe(200)
+    const body = res.json()
+    expect(body.state).toBe('playing')
+    expect(typeof body.mediaTime).toBe('number')
+    expect(body.mediaTime).toBeGreaterThan(0)
+    expect(body.duration).toBe(1800)
+    expect(body.source).toBe('tier1')
+
+    const legacy = await drive(app.inject({ method: 'GET', url: '/playback/state' }))
+    expect(legacy.statusCode).toBe(404)
+    expectNoPageInteraction()
+  })
+
+  it('GET /state and the /status playback field report the same mpv-backed state with no page evaluate', async () => {
+    await playThroughPostPlay()
+    const stateRes = await drive(app.inject({ method: 'GET', url: '/state' }))
+    expectNoPageInteraction()
+
+    const page = { url: vi.fn(() => 'https://www.bbc.co.uk/sounds'), title: vi.fn(async () => 'BBC Sounds'), evaluate: vi.fn() }
+    getPage.mockResolvedValueOnce(page as never)
+    const statusRes = await drive(app.inject({ method: 'GET', url: '/status' }))
+    expect(statusRes.statusCode).toBe(200)
+    const playback = statusRes.json().playback
+    const state = stateRes.json()
+    expect(playback.state).toBe('playing')
+    for (const key of ['state', 'mediaTime', 'duration', 'source', 'title'] as const) {
+      expect(playback[key]).toEqual(state[key])
+    }
+    expect(playback).toEqual(getState())
+    expect(page.evaluate).not.toHaveBeenCalled()
+    expect(pageCalls).toEqual([])
+  })
+
+  it('pause, unpause and stop go through the mpv-backed verbs and return { state, title, started_at }; /playback/* is 404', async () => {
+    const child = await playThroughPostPlay()
+    const startedAt = getState().startedAt
+    expect(startedAt).toBeTruthy()
+
+    const expected: Array<[string, string]> = [['/pause', 'paused'], ['/unpause', 'playing'], ['/stop', 'idle']]
+    for (const [url, want] of expected) {
+      const res = await drive(app.inject({ method: 'POST', url }))
+      expect(res.statusCode, url).toBe(200)
+      const body = res.json()
+      for (const key of Object.keys(body)) expect(['state', 'title', 'started_at'], url).toContain(key)
+      expect(body.state, url).toBe(want)
+      if (want !== 'idle') {
+        expect(body.title, url).toBe('More or Less')
+        expect(body.started_at, url).toBe(startedAt)
+      }
+    }
+    const pauses = child.commands.filter((c) => Array.isArray(c.command) && c.command[0] === 'set_property' && c.command[1] === 'pause')
+    expect(pauses.map((c) => c.command[2])).toEqual([true, false])
+
+    for (const [method, url] of [['POST', '/playback/play'], ['POST', '/playback/pause'], ['POST', '/playback/stop'], ['GET', '/playback/state']] as const) {
+      const res = await app.inject({ method, url })
+      expect(res.statusCode, url).toBe(404)
+    }
     expectNoPageInteraction()
   })
 })
