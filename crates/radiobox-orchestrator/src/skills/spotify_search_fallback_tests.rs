@@ -307,6 +307,7 @@ async fn structured_hit_issues_exactly_one_search_call() {
 /// Both the structured AND the free-text rung come back empty — the
 /// existing "I couldn't find anything for ..." NoResults error is
 /// unchanged (no third rung, no silent success).
+// spec: spotify-playback/no-matching-content-for-a-spotify-query
 // spec: spotify-playback/both-the-structured-and-free-text-searches-miss
 #[tokio::test]
 async fn both_rungs_empty_keeps_existing_no_results_error() {

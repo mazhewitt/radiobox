@@ -299,6 +299,10 @@ run_local() {
     # the clean-deployment make target chains deploy then this suite
     # (test-harness spec).
     bash scripts/tests/test_test_harness_vm_lifecycle_podcast_and_from_scratch.sh
+    # The runbook's contents, local -> corpus replay -> VM order with
+    # fail-fast, the SKIP_VM_E2E=1 partial run, and no Pi contact
+    # (test-harness spec).
+    bash scripts/tests/test_test_harness_runbook_order_partial_and_pi.sh
   )
   (
     # Single-Quadlet-source tripwire: fails when any TRACKED *.container,
