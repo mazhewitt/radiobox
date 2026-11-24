@@ -159,7 +159,7 @@ async fn dispatch_spotify_now_playing(
             let mut result = spotify_idle();
             attach_idle_confirmation(ctx, &mut result).await;
             return Ok(SkillOutcome {
-                reply_text: Some("Nothing is playing.".to_string()),
+                reply_text: Some(SPOTIFY_IDLE_TEXT.to_string()),
                 via,
                 tool: Some("now_playing".to_string()),
                 result,
@@ -173,7 +173,11 @@ async fn dispatch_spotify_now_playing(
 
     let mut reply_text = None;
     if !should_suppress_spotify_tts(&result) {
-        let confirmation = now_playing_confirmation_text(&result);
+        let confirmation = if result["state"] == "idle" {
+            SPOTIFY_IDLE_TEXT.to_string()
+        } else {
+            now_playing_confirmation_text(&result)
+        };
         let tts = dispatch_confirmation(&ctx.state, &confirmation).await;
         if let Some(tts) = tts {
             let diag = serde_json::to_value(tts).expect("TTS diagnostic should serialize");
@@ -223,6 +227,10 @@ pub(crate) async fn bbc_now_playing(state: &ServerState) -> Result<NowPlayingSta
     Ok(current)
 }
 
+/// What voice speaks (and WhatsApp receives as `reply_text`) when Spotify
+/// is the provider and nothing is playing, or its state is unavailable.
+const SPOTIFY_IDLE_TEXT: &str = "Nothing is playing.";
+
 fn spotify_idle() -> Value {
     serde_json::json!({ "state": "idle", "source": "spotify" })
 }
@@ -264,7 +272,7 @@ pub(crate) async fn spotify_now_playing(state: &ServerState) -> Result<Value, Sp
 }
 
 async fn attach_idle_confirmation(ctx: &OrchestratorContext, result: &mut Value) {
-    let tts = dispatch_confirmation(&ctx.state, "Nothing is playing.").await;
+    let tts = dispatch_confirmation(&ctx.state, SPOTIFY_IDLE_TEXT).await;
     if let Some(t) = tts {
         let diag = serde_json::to_value(t).expect("TTS diagnostic should serialize");
         result["tts"] = diag;

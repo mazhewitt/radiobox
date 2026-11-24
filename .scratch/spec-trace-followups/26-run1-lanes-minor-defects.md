@@ -1,6 +1,6 @@
 # Five minor defects found while writing the missing tests (lanes run 1)
 
-Status: ready-for-agent (units 1-2 landed 2026-11-24; remaining: units 3-5 — was: ready-for-agent (2026-11-23 — five independent units, each specified and offline-verifiable; do one per iteration))
+Status: ready-for-agent (units 1-3 landed 2026-11-24; remaining: units 4-5 — was: ready-for-agent (units 1-2 landed 2026-11-24; remaining: units 3-5 — was: ready-for-agent (2026-11-23 — five independent units, each specified and offline-verifiable; do one per iteration))
 Priority: low
 Reported: 2026-11-23
 Reporter: claude (test-gap lanes run 1, workflow run `wf_ac7b5470-5d5`; evidence per scenario in `.scratch/spec-traceability/SET-ASIDE.tsv`)
@@ -86,3 +86,10 @@ that fails when a `/play/chosen` stub is not built from a contract. Tests only.
 - Test: `skills::bbc::tests::known_episode_vpn_unavailable::a_vpn_down_step_speaks_what_degraded_mode_can_still_play` (wiremock resolver + Piper; one /speak, right phrase, no "cannot reach playback", flagged spoken). Red before the fix. Mutation: 2 mutations inside the diff, all red.
 - Traceability: tagged, apply + promote --method mutation, baseline updated, SET-ASIDE row removed.
 - Gate: `make test-local` exit 0 (one unrelated timing flake on first run, passed alone and on re-run). Deferred: units 3-5.
+
+### 2026-11-24 (scratch-loop, opus-implementer + adversarial-critic) — Unit 3 landed
+
+- Fix: when Spotify is the provider and nothing is playing (204, or 200 with item:null), the voice now-playing turn speaks "Nothing is playing." instead of "Playback is idle"; the same text goes into `reply_text` (WhatsApp). `dispatch_spotify_now_playing` uses new const `SPOTIFY_IDLE_TEXT` for TTS and `reply_text`; the error path and `attach_idle_confirmation` share it. Other states still use `now_playing_confirmation_text`; MCP route untouched.
+- Tests (`crates/radiobox-orchestrator/tests/playback_now_playing_spotify.rs`): `voice_now_playing_with_spotify_204_speaks_nothing_is_playing`, `voice_now_playing_with_spotify_itemless_200_speaks_nothing_is_playing`. Red before the fix (Piper got "Playback is idle"). Mutation: 2 mutations inside the diff, all red. No direct `reply_text` assertion; coverage rests on one variable feeding both.
+- Traceability: tagged, apply + promote --method mutation, baseline updated, SET-ASIDE row removed.
+- Gate: `make test-local` exit 0. Nothing deployed. Deferred: units 4-5.

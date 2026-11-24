@@ -186,3 +186,40 @@ async fn voice_now_playing_while_spotify_plays_speaks_nothing() {
         spoken.lock().unwrap()
     );
 }
+
+async fn assert_voice_idle_speaks_nothing_is_playing(response: ResponseTemplate) {
+    let api = MockServer::start().await;
+    mount_currently_playing(&api, response).await;
+
+    let (status, body, spoken) = voice_now_playing(&api).await;
+
+    assert_eq!(status, StatusCode::OK, "body: {body}");
+    assert_eq!(body["tool"], "now_playing", "body: {body}");
+    let result = &body["result"];
+    assert_eq!(result["state"], "idle", "body: {body}");
+    assert_eq!(result["source"], "spotify", "body: {body}");
+    assert!(result.get("tts").is_some(), "tts diagnostic populated: {body}");
+    assert_eq!(
+        *spoken.lock().unwrap(),
+        vec!["Nothing is playing.".to_string()],
+        "idle Spotify speaks the spec'd text"
+    );
+}
+
+// spec: playback/now-playing-still-speaks-when-spotify-is-idle
+#[tokio::test]
+async fn voice_now_playing_with_spotify_204_speaks_nothing_is_playing() {
+    let _guard = env_guard();
+    assert_voice_idle_speaks_nothing_is_playing(ResponseTemplate::new(204)).await;
+}
+
+// spec: playback/now-playing-still-speaks-when-spotify-is-idle
+#[tokio::test]
+async fn voice_now_playing_with_spotify_itemless_200_speaks_nothing_is_playing() {
+    let _guard = env_guard();
+    assert_voice_idle_speaks_nothing_is_playing(
+        ResponseTemplate::new(200)
+            .set_body_json(serde_json::json!({"is_playing": false, "item": null})),
+    )
+    .await;
+}

@@ -161,7 +161,6 @@ pi-deployment/wakeword-capture-runs-through-pipewire-without-breaking-detection
 playback/adding-a-new-provider-aware-verb-only-requires-editing-playback-ops
 playback/new-mutating-operations-are-wrapped-by-convention-not-enforcement
 playback/now-playing-reads-resolver-state-when-current-provider-is-bbc
-playback/now-playing-still-speaks-when-spotify-is-idle
 playback/post-seek-with-relative-back-from-live-triggers-shim-swap-on-live-url
 playback/seek-relative-with-delta-s-0-returns-the-missing-amount-refusal
 playback/set-volume-0-lands-at-host-master-0-effective-mute
