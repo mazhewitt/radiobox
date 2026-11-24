@@ -44,7 +44,6 @@ content-aware-eq/no-eq-command-is-sent-when-content-is-on-the-living-room
 content-resolution-service/dev-vm-uses-ao-null-when-configured
 content-resolution-service/mpv-that-never-starts-playing-is-killed
 content-resolution-service/pi-uses-ao-alsa-for-real-audio-output
-content-resolution-service/play-pause-stop-state-do-not-return-stream-urls
 content-resolution-service/post-pause-and-post-stop-drive-the-running-mpv
 content-resolution-service/post-play-for-a-bbc-sounds-exclusive-uses-the-in-process-cookie-jar
 content-resolution-service/resolve-does-not-appear-in-the-orchestrator-s-mcp-envelope

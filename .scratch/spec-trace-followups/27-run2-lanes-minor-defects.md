@@ -1,6 +1,6 @@
 # Three minor defects found while writing the missing tests (lanes run 2)
 
-Status: ready-for-agent (2026-11-23 — three independent units, each specified and offline-verifiable; do one per iteration)
+Status: ready-for-agent — unit 1 landed 2026-11-24; remaining: unit 2, unit 3 — was: ready-for-agent (2026-11-23 — three independent units, each specified and offline-verifiable; do one per iteration)
 Priority: low
 Reported: 2026-11-23
 Reporter: claude (test-gap lanes run 2, workflow run `wf_f42de7ee-56b`; evidence per scenario in `.scratch/spec-traceability/SET-ASIDE.tsv`)
@@ -82,3 +82,13 @@ is how every verify probe works; leave it.
 Test surface: `deploy/_lib/tests/`, on the parsed task's `cmd`.
 
 ## Comments
+
+### 2026-11-24 (scratch-loop, opus-implementer + adversarial-critic) — unit 1 landed
+
+Unit 1 of ticket 27 is done. attachMpvOutputCapture now replaces every http:// or https:// URL in each mpv stdout and stderr line with the marker [stream-url] before logging it. The regex is /https?:\/\/[^\s'"<>]+/gi, so the URL match stops at whitespace and quote marks and keeps the surrounding quotes. The rest of the line, the log levels and the fields are unchanged, and mpv is not silenced.
+
+TDD: test written first; it failed because the URL appeared in the captured stderr write; with the redaction it passes. That red run against the unredacted code is the mutation check (1 mutation inside the diff, all red).
+
+Files: resolver/src/mpvProcess.ts, resolver/tests/unit/mpvOutputCapture.test.ts (new; "redacts stream URLs from mpv stdout/stderr lines but keeps the rest of the line"), traceability/ledger.tsv, traceability/baseline.txt, .scratch/spec-traceability/SET-ASIDE.tsv (row removed). The test calls the function with a fake child process and spies on process.stderr.write; covers stdout (30), stderr (40), a quoted URL, a URL split across chunks, and flush of an unterminated line on 'end'.
+
+Gate: make test-local exit 0. No contract change, no openspec/specs edits. Deferred: the fix needs a resolver deploy to take effect (human step, not run). Units 2 and 3 remain.

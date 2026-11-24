@@ -99,6 +99,12 @@ export async function killMpv(signal: 'SIGTERM' | 'SIGKILL' = 'SIGTERM'): Promis
  * The output is fairly chatty even at default verbosity, so callers should
  * grep the journal by `msg: "mpv stderr"` (or `mpv stdout`) when diagnosing.
  */
+/** Stream URLs must never reach resolver logs; keep the rest of the line. */
+const STREAM_URL_RE = /https?:\/\/[^\s'"<>]+/gi
+function redactStreamUrls(line: string): string {
+  return line.replace(STREAM_URL_RE, '[stream-url]')
+}
+
 export function attachMpvOutputCapture(child: ChildProcess, ref: ContentRef): void {
   const pid = child.pid ?? 0
   const tier = ref.tier ?? ref.source
@@ -112,7 +118,7 @@ export function attachMpvOutputCapture(child: ChildProcess, ref: ContentRef): vo
       msg: `mpv ${stream}`,
       mpv_pid: pid,
       mpv_url_tier: tier,
-      mpv_line: line,
+      mpv_line: redactStreamUrls(line),
     }) + '\n')
   }
 
