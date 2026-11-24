@@ -1,6 +1,6 @@
 # Four minor defects found while writing the missing tests (lanes run 4)
 
-Status: units 1, 2 landed 2026-11-24; remaining: units 3, 4 — ready-for-agent (was: unit 1 landed 2026-11-24; remaining: units 2, 3, 4 — ready-for-agent (was: ready-for-agent (2026-11-24 — four independent units, each specified and offline-verifiable; do one per iteration)))
+Status: units 1, 2, 3 landed 2026-11-24; remaining: unit 4 — ready-for-agent (was: units 1, 2 landed 2026-11-24; remaining: units 3, 4 — ready-for-agent (was: unit 1 landed 2026-11-24; remaining: units 2, 3, 4 — ready-for-agent (was: ready-for-agent (2026-11-24 — four independent units, each specified and offline-verifiable; do one per iteration))))
 Priority: low
 Reported: 2026-11-24
 Reporter: claude (test-gap lanes run 4, workflow run `wf_0c948834-d7e`; evidence per scenario in `.scratch/spec-traceability/SET-ASIDE.tsv`)
@@ -138,3 +138,13 @@ Unit 2 is done. When a canned result arrives while a deferred ack is still playi
 - Mutation: 1 mutation (remove the wait), both tests red. Gate: make test-local exit 0.
 - Traceability: apply, promote --method mutation, scan --update-baseline; SET-ASIDE.tsv line 91 removed.
 - Other result path: the satellite has no `/play` route (routes: /health, /chime/*, /cancel-ack, /play-canned/<id>); orchestrator `/play` goes to resolver/player for content. Grepped only.
+
+### 2026-11-24 (scratch-loop, opus-implementer + adversarial-critic)
+
+Unit 3 is done. When the orchestrator can't be reached, the satellite's /health now says why in a new nested field, `orchestrator.error`. It holds the exception class name (for example `ConnectionError`), or `HTTP <code>` when the orchestrator answers with a status other than 200. Nothing was renamed or removed, the 200/503 split is unchanged, and the top-level `reason` is still `audio_loop_stalled`, so the two diagnostics never collide.
+
+- Tests (written first, failed with KeyError): satellite/tests/test_wake_word_loop_health_endpoint_states.py::test_unreachable_orchestrator_is_200_degraded_with_a_diagnostic[live_loop] (200, running, audio_loop_alive, reachable false, error ConnectionError) and [stalled_loop] (503, reason audio_loop_stalled plus orchestrator error); ::test_reachable_orchestrator_carries_no_error_diagnostic.
+- deploy/satellite/health-check.sh reads orchestrator.reachable/base_url with .get, so the new field breaks no reader. The verification role's own files were not opened; covered only by health-check fixtures in make test-local.
+- Traceability: tag on test, apply, promote --method mutation, scan --update-baseline; SET-ASIDE.tsv row deleted.
+- Mutations (3, all red). Gate: make test-local exit 0.
+- Deferred: reaches the Pi only after a wakeword-image deploy (human step). Unit 4 remains.

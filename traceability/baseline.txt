@@ -293,7 +293,6 @@ wake-word-loop/fixture-mode-skips-listening-start-and-dispatches-with-tick-attem
 wake-word-loop/fixture-wake-stop-dispatches-and-stops-playback
 wake-word-loop/live-mode-wake-stop-pauses-captures-plays-tick-defers-ack-gets-cancelled-by-canned-stop-does-not-unpause
 wake-word-loop/manual-live-stop-failure-is-classifiable
-wake-word-loop/orchestrator-unreachable-is-reported-as-degradation-not-process-failure
 wake-word-loop/persistently-unrecoverable-fault-backs-off-instead-of-thrashing
 wake-word-loop/sustained-unhealthy-health-triggers-a-container-restart
 wake-word-loop/wake-stop-captured-cleanly-on-xvf3800-with-radio-at-full-volume

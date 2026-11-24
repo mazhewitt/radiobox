@@ -122,8 +122,13 @@ def get_health_snapshot(cfg: config.Config) -> dict:
     try:
         resp = requests.get(f"{cfg.orchestrator_url}/health", timeout=2)
         orchestrator["reachable"] = resp.status_code == 200
+        if not orchestrator["reachable"]:
+            orchestrator["error"] = f"HTTP {resp.status_code}"
     except requests.RequestException as err:
         LOG.debug("orchestrator health check failed: %s", err)
+        # Degraded-dependency diagnostic; nested so it never collides with
+        # the top-level `reason` (audio_loop_stalled).
+        orchestrator["error"] = type(err).__name__
     
     return result
 

@@ -149,3 +149,43 @@ def test_health_endpoint_answers_on_loopback_but_refuses_the_lan_address(monkeyp
     assert _get_health(port).status_code == 200
     with pytest.raises(requests.ConnectionError):
         requests.get(f"http://{lan}:{port}/health", timeout=3)
+
+
+# spec: wake-word-loop/orchestrator-unreachable-is-reported-as-degradation-not-process-failure
+@pytest.mark.parametrize("stalled", [False, True], ids=["live_loop", "stalled_loop"])
+def test_unreachable_orchestrator_is_200_degraded_with_a_diagnostic(monkeypatch, stalled):
+    _fake_sounddevice(monkeypatch, [_CAPTURE_DEV, _PLAYBACK_DEV])
+    cfg = build_cfg(enabled=True, input_mode="alsa", orchestrator_url=_unreachable_url())
+    monkeypatch.setattr(health, "_last_audio_loop_ns", health._last_audio_loop_ns)
+    monkeypatch.setattr(health, "_audio_loop_started", health._audio_loop_started)
+    health.note_audio_loop_tick()
+    if stalled:
+        stale_ns = (health.FREEZE_THRESHOLD_MS + 5000) * 1_000_000
+        monkeypatch.setattr(health, "_last_audio_loop_ns", time.monotonic_ns() - stale_ns)
+
+    resp = _get_health(_start_server(cfg))
+
+    body = resp.json()
+    assert body["running"] is True
+    assert body["orchestrator"]["reachable"] is False
+    assert body["orchestrator"]["error"] == "ConnectionError"
+    if stalled:
+        # The unreachable diagnostic must not displace the stall reason.
+        assert resp.status_code == 503
+        assert body["audio_loop_alive"] is False
+        assert body["reason"] == "audio_loop_stalled"
+    else:
+        assert resp.status_code == 200
+        assert body["audio_loop_alive"] is True
+
+
+def test_reachable_orchestrator_carries_no_error_diagnostic(monkeypatch, httpserver):
+    _fake_sounddevice(monkeypatch, [])
+    httpserver.expect_request("/health").respond_with_json({"ok": True})
+    cfg = build_cfg(enabled=True, orchestrator_url=httpserver.url_for("").rstrip("/"))
+
+    body = health.get_health_snapshot(cfg)
+
+    assert body["orchestrator"]["reachable"] is True
+    assert "error" not in body["orchestrator"]
+    assert "reason" not in body
