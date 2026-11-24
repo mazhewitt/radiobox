@@ -116,6 +116,53 @@ else
   bad "prove-recovery should fail + write no marker when the Factory partition is missing; rc=$rc out=$out"
 fi
 
+# ── 6. with the sha check live (dry-run seam), the green marker references the ─
+#       unit serial + archived identity, and a later flash-48k proceeds
+# A restore bin with real content; XVF_DRYRUN_EXPECTED_SHA256 turns the
+# otherwise dry-run-skipped sha gate back on against the hash we name.
+RESTORE_BIN="$TMP/restore-16k-staged.bin"
+printf 'xvf3800 v2.0.6 ua-io16-sqr restore image\n' > "$RESTORE_BIN"
+restore_sha="$({ sha256sum "$RESTORE_BIN" 2>/dev/null || shasum -a 256 "$RESTORE_BIN"; } | awk '{print $1}')"
+cat > "$ID16" <<'EOF'
+VERSION=2 0 6
+BLD_MSG=ua-io16-sqr
+BLD_REPO_HASH=4711e91ead2eaf956e1730a524ec8384e38569d3
+SERIAL=XVF-UNIT-0042
+EOF
+
+# 6a. a drifted restore-bin hash blocks the proof: non-zero, no marker
+STATE="$TMP/state5"
+out="$(XVF_DRYRUN_EXPECTED_SHA256="$(printf '0%.0s' {1..64})" run prove-recovery 2>&1)"; rc=$?
+if [[ $rc -ne 0 ]] && grep -q 'sha256 mismatch' <<<"$out" \
+   && ! ls "$STATE"/recovery-*.green >/dev/null 2>&1; then
+  ok "prove-recovery refuses + writes no marker when the restore bin's sha256 drifts"
+else
+  bad "prove-recovery should fail on a restore-bin sha mismatch; rc=$rc out=$out"
+fi
+
+# 6b. the matching hash goes green
+STATE="$TMP/state4"
+out="$(XVF_DRYRUN_EXPECTED_SHA256="$restore_sha" run prove-recovery 2>&1)"; rc=$?
+marker="$(ls "$STATE"/recovery-*.green 2>/dev/null | head -n 1)"
+serial_fp="$(printf 'SERIAL=XVF-UNIT-0042' | { sha256sum 2>/dev/null || shasum -a 256; } | awk '{print $1}')"
+if [[ $rc -eq 0 && -n "$marker" ]] \
+   && [[ "$(basename "$marker")" == "recovery-$serial_fp.green" ]] \
+   && grep -qx "FINGERPRINT=$serial_fp" "$marker" \
+   && grep -qx 'SERIAL=XVF-UNIT-0042' "$marker" \
+   && grep -qx 'VERSION=2 0 6' "$marker" \
+   && grep -qx 'BLD_MSG=ua-io16-sqr' "$marker" \
+   && grep -qx 'FACTORY_PARTITION=present' "$marker"; then
+  ok "sha-verified prove-recovery: green marker names the unit serial fingerprint + archived VERSION/BLD_MSG/SERIAL"
+else
+  bad "green marker should reference serial + archived identity; rc=$rc marker=$marker out=$out"
+fi
+out="$(run flash-48k 2>&1)"; rc=$?
+if [[ $rc -eq 0 ]] && grep -q 'proceeding' <<<"$out"; then
+  ok "flash-48k proceeds for the same serial-identified unit after prove-recovery"
+else
+  bad "flash-48k should proceed for the proven serial unit; rc=$rc out=$out"
+fi
+
 echo "----"
 echo "xvf_flash gate: $pass passed, $fail failed"
 [[ $fail -eq 0 ]]

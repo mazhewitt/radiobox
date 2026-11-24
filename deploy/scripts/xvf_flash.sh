@@ -141,10 +141,15 @@ factory_partition_present() {
 }
 
 # Verify a staged bin's sha256 against the expected vendor hash. Skipped under
-# --dry-run (fixtures are empty files) and when XVF_SKIP_SHA_CHECK=1.
+# --dry-run (fixtures are not the vendor bins) and when XVF_SKIP_SHA_CHECK=1.
+# Test seam: under --dry-run, XVF_DRYRUN_EXPECTED_SHA256 turns the check back on
+# against that hash, so the gate is exercisable without the real vendor bin.
 verify_bin_sha() {
   local bin="$1" expected="$2"
-  (( DRY_RUN )) && return 0
+  if (( DRY_RUN )); then
+    [[ -n "${XVF_DRYRUN_EXPECTED_SHA256:-}" ]] || return 0
+    expected="$XVF_DRYRUN_EXPECTED_SHA256"
+  fi
   [[ "${XVF_SKIP_SHA_CHECK:-0}" == "1" ]] && { log "sha check skipped (XVF_SKIP_SHA_CHECK=1) for $(basename "$bin")"; return 0; }
   local got
   got="$({ sha256sum "$bin" 2>/dev/null || shasum -a 256 "$bin"; } | awk '{print $1}')"
