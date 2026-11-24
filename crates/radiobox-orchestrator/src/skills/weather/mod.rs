@@ -38,12 +38,16 @@ mod format;
 #[cfg(test)]
 mod gemma_timeout_tests;
 #[cfg(test)]
+mod fetch_failure_warn_tests;
+#[cfg(test)]
 mod geocode_bias_tests;
 #[cfg(test)]
 mod location_override_tests;
 mod outcome;
 mod payload;
 mod prompts;
+#[cfg(test)]
+mod prose_prompt_per_horizon_tests;
 #[cfg(test)]
 mod tests_common;
 
