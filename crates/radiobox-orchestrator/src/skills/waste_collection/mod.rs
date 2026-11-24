@@ -37,6 +37,8 @@ mod render_tests;
 #[cfg(test)]
 mod tests_common;
 mod vocab;
+#[cfg(test)]
+mod waste_collection_reply_dates_tests;
 
 use dispatch::{dispatch_intent, dispatch_waste_resolved, render_unknown_stream, via_from_claim};
 use intent::parse_intent;
