@@ -307,3 +307,9 @@ How to replay a session (needs an ASR server with large-v3 and the prod prompt, 
 It reports per speaker: utterances, detector fired, verifier accepted, window 1 survived, command right, plus ASR
 errors as their own column. Not replayed: prod's late-boop second window, and the detector is not reset after a fire.
 The harness has not yet been run on real session audio, because no session exists.
+
+**2026-11-24 — a live verifier reject of a real wake.** Pi, 2026-11-23 19:02:13 UTC,
+clip `20261123T190213Z_9c5f0426…_c0.9096.wav`: detector 0.910, `verifier_score` 0.595
+against the 0.62 threshold, rejected, with Spotify playing. Whisper large-v3 hears
+"Hi Jarvis." in the clip, and the same voice woke the box 2.6 s later (verifier 0.974).
+The speaker has not been identified. One data point for the verifier retrain.

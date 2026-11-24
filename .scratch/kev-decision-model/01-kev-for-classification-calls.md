@@ -1,6 +1,6 @@
 # Kev decision model for the classification-shaped LLM calls
 
-Status: ready-for-human (2026-11-11 Studio measurement DONE — **verdict: GO, Kev-4B, ranker only**; every bar passed by a wide margin, see "## Results (2026-11-11, Studio M5 Ultra)". Next: Maz asks for the integration refinement (the outline under "After a Go")) — was: ready-for-agent (refined 2026-11-11, Maz — **measure on the prod Studio, go/no-go bar fixed; unit 1 is evidence only**, see "## Refined 2026-11-11" at the bottom) — was: ready-for-human — blocked on the M5 Ultra Mac Studio (`m5-ultra-studio-upgrade/01`, ~October 2026): re-run `spike/run_spike.py` against a Kev server on the Ultra to get prod-hardware latency, then decide the ranker-only integration (recommendation below). Decided with Maz 2026-09-30.
+Status: ready-for-human (integration decided 2026-11-24, Maz — see "## Refined 2026-11-24"; the work is now the OpenSpec change `openspec/changes/kev-ranker/`, proposal drafted for Maz's review) — was: ready-for-human (2026-11-11 Studio measurement DONE — **verdict: GO, Kev-4B, ranker only**; every bar passed by a wide margin, see "## Results (2026-11-11, Studio M5 Ultra)". Next: Maz asks for the integration refinement (the outline under "After a Go")) — was: ready-for-agent (refined 2026-11-11, Maz — **measure on the prod Studio, go/no-go bar fixed; unit 1 is evidence only**, see "## Refined 2026-11-11" at the bottom) — was: ready-for-human — blocked on the M5 Ultra Mac Studio (`m5-ultra-studio-upgrade/01`, ~October 2026): re-run `spike/run_spike.py` against a Kev server on the Ultra to get prod-hardware latency, then decide the ranker-only integration (recommendation below). Decided with Maz 2026-09-30.
 Reported: 2026-09-30
 Reporter: mazda (spotted https://github.com/jaredpalmer/kev; write-up + spike by Claude)
 
@@ -399,5 +399,58 @@ Refine the integration from "After a Go: integration outline" above. Its open qu
 - the play/ask/refuse probability bands;
 - the OpenSpec change;
 - running Kev as a launchd service on the Studio.
+
+## Refined 2026-11-24 (Maz + Claude) — integration decisions
+
+Facts added today, from `spike/results/studio-kev-4b/ranker.jsonl` (88 rows; the
+laptop file gives the same numbers):
+
+- The rows carry the top choice and its probability only (`kev_choice`,
+  `kev_choice_p`); there is no runner-up score. The server temperature is 2.41
+  (`summary-all.json`), so the probabilities are compressed and any threshold is tied
+  to that setting.
+- Wrong plays: both are "definitely not a show" → "Not the Nine O'Clock News", at
+  0.517 and 0.576.
+- Correct plays (58): lowest 0.476, 5th percentile 0.545, 25th 0.734, median 0.855.
+- False refusals: "more or less" (`none` at 0.415) and "kermode and mayo" (`none` at
+  0.489). Correct refusals (26): lowest 0.381, 25th percentile 0.525, median 0.609.
+
+| play at or above / ask at or above | correct plays | wrong plays | asks, top right | asks, top wrong | false refusals |
+|---|---|---|---|---|---|
+| 0.5 / 0.4 | 56 | 2 | 2 | 0 | 2 |
+| 0.6 / 0.4 | 54 | 0 | 4 | 2 | 2 |
+| 0.6 / 0.5 | 54 | 0 | 2 | 2 | 4 |
+| 0.7 / 0.4 | 46 | 0 | 12 | 2 | 2 |
+| 0.8 / 0.4 | 37 | 0 | 21 | 2 | 2 |
+
+- Asking already exists: an `Ambiguous` verdict becomes `PlayOutcome::Ask`, and the BBC
+  skill speaks "I'm not sure. Did you mean A, B, or C?" and opens a `PickFrom` window
+  (`skills/bbc.rs`, `on_demand.rs`). A ranker error with a plausible candidate already
+  takes that path; with none it refuses. Where no window may open (a non-window
+  channel, or a turn that is itself a follow-up) the code refuses instead. No code
+  reads a ranker probability today.
+
+### Decisions (Maz)
+
+- **Kev unreachable: keep the existing error path, with Kev in Gemma's place.** Ask when
+  a plausible candidate exists, refuse otherwise. Never fall back to the Gemma ranker
+  (26 of 88 wrong plays). Add a health probe and an alert so an outage is noticed.
+- **Bands: play at p ≥ 0.6, ask from 0.4 up to 0.6, refuse below.** Both are settings,
+  the server temperature is pinned, and the probability is logged on every ranker span
+  so the bands can be re-cut from real turns. The evidence is thin (two wrong plays
+  from one query); expect to move them.
+- **A weak `none` stays a refusal in the first version.** Every ask opens a follow-up
+  window, and those windows are where cross-talk is run as a command
+  (`.scratch/follow-up-cross-talk-run-as-command/01`). Log the probability and revisit
+  with prod data.
+- **Where no follow-up window can open, a mid-band match is refused**, as the code does
+  today for `Ambiguous`. Two of the six mid-band matches in the spike were wrong.
+- **One Kev instance on the Studio**, shared by prod and by `make test-all`. It is
+  stateless, about 33 ms a call, and the overlap probe showed no slowdown.
+  `make test-local` uses a replayable fixture and needs no Kev.
+- **It is an OpenSpec change** (`kev-ranker`): it adds a service, a probe, and the rule
+  for when the box asks instead of plays.
+- Kev-4B, ranker only; the decider and the picker stay on Gemma (unchanged from
+  2026-11-11).
 
 ## Comments

@@ -1,6 +1,6 @@
 # A ladder of steps for understanding a turn: regex → picker → Kev → larger LLM → Gemini (web), with spoken cues
 
-Status: ready-for-human (2026-11-11 — needs Maz's design decisions, D1–D6 below, before it can be sliced)
+Status: ready-for-human (D1–D6 decided 2026-11-24, Maz — see "## Decided 2026-11-24"; step 1 is the OpenSpec change `kev-ranker`, step 2 is `01-pass-up-shape-and-ladder-spans.md`, the web step is on hold) — was: ready-for-human (2026-11-11 — needs Maz's design decisions, D1–D6 below, before it can be sliced)
 Reported: 2026-11-11
 Reporter: Maz (idea), Claude (write-up)
 
@@ -139,6 +139,40 @@ When nothing local is sure, the box asks the user to say it again; it does not a
    the volume.
 4. **The `web_query` skill and its "Searching the web…" cue** (gemini-web-query-skill, D4 + D5).
 5. **The 27B bake-off (D3).** Add the 27B step only if the turn audit shows turns that need it.
+
+## Decided 2026-11-24 (Maz)
+
+- **D1: two ladders**, a routing ladder and a work ladder, sharing one "pass it up"
+  rule. Not one long chain.
+- **D2: the pass-up shape and the ladder spans are built before any threshold moves.**
+  Each step returns `Decided(x)` or `PassUp(reason)`; every pass-up is recorded
+  (`ladder.step`, `ladder.pass_up_reason`). No behaviour change. Item:
+  `01-pass-up-shape-and-ladder-spans.md`.
+- **D3: no 27B bake-off yet.** Gemma's ranker weakness was refusing to say "none of
+  these", which Kev fixes. The bake-off is un-parked by evidence: ten audited turns in
+  one month where Gemma had a correct transcript and the right skill and still got it
+  wrong (the number is Claude's guess, accepted). If a bigger model is ever added it
+  sits above Gemma (option A) and does not replace it.
+- **D4: the cloud is a destination, not the last step.** `web_query` is a skill that
+  routing picks. The ladder never falls through to it; when nothing local is sure, the
+  box asks the user to say it again.
+- **The web search is on hold** (Maz, 2026-11-24, after the session): "if the kev thing
+  works then we might be able to do the websearch in the local llm". So the web step
+  does not wait for API keys; it waits for the Kev ranker result, and may come back as
+  a local-model skill. Note (claude): Kev only chooses among options it is given, so a
+  local web answer means the generative model with a search tool. That reopens D3 when
+  the web step is picked up again.
+- **D5: cues.** A cue only when a step is expected to take more than 1.5 s;
+  "Searching the web…" as a pre-rendered clip on the satellite; it replaces the
+  "will do" ack on that path and does not follow it. "Let me think about that…" is not
+  built until a slow local step exists. The cue ships with the web step, so it is on
+  hold with it.
+- **D6: order.**
+  1. Kev ranker: OpenSpec change `kev-ranker`, now.
+  2. Pass-up shape and ladder spans, once the Kev ranker has landed.
+  3. Kev on the picker's LLM leg: decided from the span data of step 2.
+  4. Web step: on hold (above).
+  5. 27B bake-off: parked behind the D3 evidence bar.
 
 ## Related
 

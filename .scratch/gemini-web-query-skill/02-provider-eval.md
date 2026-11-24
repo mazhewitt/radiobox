@@ -1,6 +1,6 @@
 # Web-query provider eval: Claude vs Gemini, biggest model the latency budget allows
 
-Status: ready-for-human (harness built and tested offline 2026-11-15, Maz: "let's do it"; the live run waits for two API keys, the home town and the truth file from Maz — see "How to run") — was: ready-for-human (design written 2026-11-15; before it can run Maz supplies two API keys and the home town, and reviews the question list — see "Needed from Maz")
+Status: deferred (on hold 2026-11-24, Maz, with the whole web step — see `README.md`; the harness stays as built) — was: ready-for-human (harness built and tested offline 2026-11-15, Maz: "let's do it"; the live run waits for two API keys, the home town and the truth file from Maz — see "How to run") — was: ready-for-human (design written 2026-11-15; before it can run Maz supplies two API keys and the home town, and reviews the question list — see "Needed from Maz")
 Reported: 2026-11-15
 Reporter: claude (Maz: "I would rather go bigger and let the latency decide. design a small set of evals that measures the effectiveness and speed of both gemini and claude")
 

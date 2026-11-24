@@ -164,3 +164,19 @@ Option C continuation window landed (retry; all four confirmed critic findings f
 - Tests: tests/http_listen_continuation.rs (truncated_capture_and_joined_turn_each_record_an_activation, new_wake_drops_the_prefix), turn_decision_tests.rs::turn_ending_table, satellite test_turn_policy.py / test_wakeword_follow_up.py cue and arm tests.
 - Rebutted: wake_phrase_with_ellipsis_is_not_a_continuation takes the stripped-empty short-circuit at /listen level, as the decision requires; the guard is unit-tested in continuation_tests.rs.
 - Outstanding: human Pi check (task 1.6); window-1 tail decision stays deferred to 01's data.
+
+**2026-11-24 — a second occurrence, with Spotify playing.** Pi, 2026-11-23 19:02:16 UTC,
+turn `4e0ebc5e`: said "stop playing", prod heard "play...", the continuation window
+opened, nothing followed, and its capture came back as an invented transcript
+(discarded, late boop). The user re-woke and "stop playing" worked. Two things differ
+from the eggs case:
+
+- `listening/start` timed out at the satellite's 0.5 s (`listening/start failed;
+  proceeding without pause`): the Spotify pause is a Web API round trip, and the
+  `paused` event landed 90 ms after the capture opened. The other wakes that evening
+  took 320–380 ms to open the capture with Spotify playing, against 10 ms with nothing
+  to pause, so this one was the slow tail of a call that is always close to the limit.
+- `vad_speech_ms` was 352 for a phrase that takes about 700 ms.
+
+The full wake clip transcribes as "hey jarvis, stop playing." through
+`radiobox-asr-server` with the prod prompt, so the loss is in what was sent, not in ASR.
