@@ -254,6 +254,7 @@ pub(super) async fn finalize_listen_error(
     confirmation_tts: Option<TtsDiagnostic>,
     existing_error_tts: Option<TtsDiagnostic>,
     should_speak_error_tts: bool,
+    listen_token: Option<crate::conversation::ListenToken>,
 ) -> Response {
     let response = voice_error_response_with_policy(
         state,
@@ -263,7 +264,9 @@ pub(super) async fn finalize_listen_error(
         should_speak_error_tts,
     )
     .await;
-    state.conversation.complete(state, None).await;
+    // The turn's own token: the spoken error above takes seconds, and a wake
+    // during it opens a newer window this ending must leave alone.
+    state.conversation.complete(state, listen_token).await;
     response
 }
 

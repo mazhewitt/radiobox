@@ -14,9 +14,9 @@ use super::super::listening::finalize_listen_error;
 use super::activation::record_listen_activation;
 use super::turn_decision::{turn_ending, EndListen, TurnEndingKind};
 
-/// Enact a [`turn_ending`]'s `end_listen`: `WithToken` / `Untokened`
-/// `complete` the conversation here; `ByErrorFinalizer` (the finalizer
-/// completes) and `Deferred` do nothing.
+/// Enact a [`turn_ending`]'s `end_listen`: `WithToken` `complete`s the
+/// conversation here, under the turn's own token; `ByErrorFinalizer` (the
+/// finalizer completes) and `Deferred` do nothing.
 pub(super) async fn end_listen(
     state: &Arc<ServerState>,
     end: EndListen,
@@ -24,7 +24,6 @@ pub(super) async fn end_listen(
 ) {
     match end {
         EndListen::WithToken => state.conversation.complete(state, listen_token).await,
-        EndListen::Untokened => state.conversation.complete(state, None).await,
         EndListen::ByErrorFinalizer | EndListen::Deferred => {}
     }
 }
@@ -45,8 +44,10 @@ pub(super) async fn validation_failure(
     debug_assert_eq!(ending.end_listen, EndListen::ByErrorFinalizer);
     recv_span.end(false);
     // `finalize_listen_error` ends the listen window (`EndListen::ByErrorFinalizer`).
+    // The multipart never parsed, so the turn's token is unknown: `None`
+    // ends whichever window is current.
     let error = AppError::validation(None, err_msg.clone());
-    let response = finalize_listen_error(state, error, None, None, true).await;
+    let response = finalize_listen_error(state, error, None, None, true, None).await;
     record_listen_activation(
         state,
         turn_id,

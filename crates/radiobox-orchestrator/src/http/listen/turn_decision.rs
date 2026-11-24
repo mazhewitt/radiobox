@@ -342,11 +342,12 @@ pub(super) enum TurnEndingKind {
 /// How the listen window ends at this ending.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum EndListen {
-    /// `complete(listen_token)`.
+    /// `complete(listen_token)`: the turn ends the window it was opened
+    /// under, and only that one. A turn a newer wake superseded (a barge-in
+    /// over its spoken reply) must not end the newer window, nor resume the
+    /// playback that window ducked.
     WithToken,
-    /// `complete(None)`.
-    Untokened,
-    /// `finalize_listen_error` does the `complete(None)` itself.
+    /// `finalize_listen_error` does the `complete(listen_token)` itself.
     ByErrorFinalizer,
     /// Not ended here: a re-prompt / follow-up window holds it, or a
     /// coalesced turn's in-flight owner (or the watchdog) ends it.
@@ -372,10 +373,10 @@ pub(super) fn turn_ending(kind: TurnEndingKind) -> TurnEnding {
             (EndListen::Deferred, None, Outcome::Success)
         }
         TurnEndingKind::EmptyShortCircuit { reprompt: false } => {
-            (EndListen::Untokened, None, Outcome::Success)
+            (EndListen::WithToken, None, Outcome::Success)
         }
         TurnEndingKind::ValidationFailure => (EndListen::ByErrorFinalizer, None, Outcome::Error),
-        TurnEndingKind::AsrUnavailable => (EndListen::Untokened, None, Outcome::Error),
+        TurnEndingKind::AsrUnavailable => (EndListen::WithToken, None, Outcome::Error),
         TurnEndingKind::Coalesced => (EndListen::Deferred, None, Outcome::Success),
         TurnEndingKind::Ok {
             complete_listen,
@@ -399,7 +400,7 @@ pub(super) fn turn_ending(kind: TurnEndingKind) -> TurnEnding {
             Outcome::Success,
         ),
         TurnEndingKind::NoRoute => (
-            EndListen::Untokened,
+            EndListen::WithToken,
             Some(TurnOutcome::Resolved),
             Outcome::Refused,
         ),

@@ -393,7 +393,7 @@ fn turn_ending_table() {
         ),
         (
             TurnEndingKind::EmptyShortCircuit { reprompt: false },
-            TurnEnding { end_listen: EndListen::Untokened, mark: None, activation: Outcome::Success },
+            TurnEnding { end_listen: EndListen::WithToken, mark: None, activation: Outcome::Success },
         ),
         (
             TurnEndingKind::ValidationFailure,
@@ -401,7 +401,7 @@ fn turn_ending_table() {
         ),
         (
             TurnEndingKind::AsrUnavailable,
-            TurnEnding { end_listen: EndListen::Untokened, mark: None, activation: Outcome::Error },
+            TurnEnding { end_listen: EndListen::WithToken, mark: None, activation: Outcome::Error },
         ),
         // Coalesced: the in-flight turn owns the window — never complete here.
         (
@@ -448,7 +448,7 @@ fn turn_ending_table() {
         (
             TurnEndingKind::NoRoute,
             TurnEnding {
-                end_listen: EndListen::Untokened,
+                end_listen: EndListen::WithToken,
                 mark: Some(TurnOutcome::Resolved),
                 activation: Outcome::Refused,
             },

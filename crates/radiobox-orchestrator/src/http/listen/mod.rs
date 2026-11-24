@@ -773,8 +773,9 @@ pub(super) async fn post_listen(
                     recv_span.set_attr("no_route_response", no_route_response.label());
                     recv_span.end(true);
                     // Resume any ducked playback (state-aware: only a
-                    // `ListenDucked` window resumes), mirroring the prior
-                    // `finalize_listen_error` → `complete(None)` path.
+                    // `ListenDucked` window resumes, and only this turn's own
+                    // window — the teaching reply above runs ~10 s, long
+                    // enough for a barge-in to have opened a newer one).
                     end_listen(&state, ending.end_listen, listen_token).await;
                     if let Some(mark) = ending.mark {
                         state.conversation.mark_turn_outcome(turn_epoch, mark).await;
@@ -821,6 +822,7 @@ pub(super) async fn post_listen(
                     confirmation_tts,
                     existing_error_tts,
                     generic_should_speak,
+                    listen_token,
                 )
                 .await;
                 if let Some(mark) = ending.mark {

@@ -266,6 +266,15 @@ The watchdog SHALL be keyed by a per-window monotonic token (`listen_token`) so 
 - **AND** the watchdog does NOT invoke end-of-listen
 - **AND** the watchdog logs a `listen_watchdog_stale` diagnostic at DEBUG and exits
 
+#### Scenario: A superseded turn that fails does not end the newer listen window
+
+- **GIVEN** `/listening/start` minted window `N` and ducked playback, and the turn for window `N` is still in flight (resolving, or speaking its reply)
+- **AND** a second wake's `/listening/start` minted window `N+1` (a barge-in)
+- **WHEN** the turn for window `N` ends without playing anything — a no-route reply, an empty or unavailable transcript, or a routed failure
+- **THEN** its end-of-listen is made under token `N`, observes that the current token is `N+1`, and does nothing
+- **AND** window `N+1` stays open and playback stays ducked
+- **AND** no resume is issued until window `N+1` itself ends
+
 ### Requirement: Timer chime triggers volume ducking on the resolver
 
 When a timer chime begins playing on the satellite, the orchestrator SHALL instruct the resolver to attenuate active playback volume by approximately 20 dB for the duration of the chime, then restore the original volume when the chime ends. This SHALL be a *volume* attenuation, NOT a pause — radio playback SHALL continue uninterrupted, only quieter.

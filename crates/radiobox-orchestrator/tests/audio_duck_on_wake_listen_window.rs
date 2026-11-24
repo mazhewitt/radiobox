@@ -121,6 +121,17 @@ where
     panic!("timed out waiting for: {what}\n{}", logs().text());
 }
 
+/// The watchdog ends a window on its own task: the resume call reaches the
+/// resolver before the intent is set back to `Playing`, so a test that has
+/// just seen the call must wait for the state, not read it at once.
+async fn intent_returns_to_playing(state: &Arc<ServerState>) {
+    eventually("intent back to Playing", || {
+        let state = state.clone();
+        async move { matches!(state.conversation.intent().await, PlaybackIntent::Playing) }
+    })
+    .await;
+}
+
 /// The watchdog for `token` woke, saw another end path had closed its
 /// window, and exited.
 async fn await_stale_watchdog(token: u64) {
@@ -447,7 +458,7 @@ async fn duplicate_cancel_after_watchdog_or_completed_listen_is_a_200_no_op() {
     .await;
     assert_eq!(cancel(&app, token).await, StatusCode::OK);
     assert_eq!(count(&log, "POST /unpause"), 1, "no duplicate resume after watchdog");
-    assert!(matches!(state.conversation.intent().await, PlaybackIntent::Playing));
+    intent_returns_to_playing(&state).await;
     assert_eq!(state.conversation.current().await, None);
 
     // Window ended by a completed /listen.
@@ -897,5 +908,94 @@ async fn watchdog_reaps_an_unanswered_follow_up_window_after_its_deadline_plus_g
     .await;
     assert!(!state.conversation.is_awaiting_follow_up().await);
     assert_eq!(state.conversation.current().await, None);
-    assert!(matches!(state.conversation.intent().await, PlaybackIntent::Playing));
+    intent_returns_to_playing(&state).await;
+}
+
+// --- a superseded turn's ending --------------------------------------------
+
+// spec: audio-duck-on-wake/a-superseded-turn-that-fails-does-not-end-the-newer-listen-window
+#[tokio::test]
+async fn superseded_turn_that_fails_does_not_end_the_newer_window_or_resume() {
+    // Pi, 2026-11-23 18:54: a no-route turn was still speaking when a second
+    // wake opened a newer window. The first turn's ending closed that newer
+    // window and resumed Spotify under the turn in flight.
+    let _guard = begin();
+    let _ollama = OllamaEnv::set("http://127.0.0.1:1");
+    // Two ways for the first turn to fail: ASR unreachable (it never reaches
+    // the router), and a transcript no skill claims with the LLM unreachable
+    // (it fails in the router, through the error finalizer).
+    let asr_urls = [
+        "http://127.0.0.1:1".to_string(),
+        spawn_asr_stub("fold him up").await,
+    ];
+    for asr_url in asr_urls {
+        let (state, app, log) = bbc_rig(5_000, asr_url.clone()).await;
+        let first = token_of(&wake(&app).await);
+        // Barge-in: a second wake opens a newer window before the first turn ends.
+        let second = token_of(&wake(&app).await);
+        assert!(second > first);
+
+        let (_status, body) = listen(&app, first).await;
+        assert_ne!(body["ok"], json!(true), "the superseded turn fails ({asr_url}): {body}");
+
+        assert_eq!(
+            state.conversation.current().await,
+            Some(second),
+            "the newer window is still open ({asr_url}): {body}"
+        );
+        assert!(matches!(
+            state.conversation.intent().await,
+            PlaybackIntent::ListenDucked { .. }
+        ));
+        assert_eq!(
+            count(&log, "POST /unpause"),
+            0,
+            "the superseded turn must not resume playback under the newer turn ({asr_url})"
+        );
+
+        // The newer window still ends, and resumes, in its own right.
+        assert_eq!(cancel(&app, second).await, StatusCode::OK);
+        assert_eq!(count(&log, "POST /unpause"), 1);
+    }
+}
+
+// spec: audio-duck-on-wake/a-superseded-turn-that-fails-does-not-end-the-newer-listen-window
+#[tokio::test]
+async fn superseded_no_route_turn_does_not_end_the_newer_window_or_resume() {
+    // The 2026-11-23 turn itself: "fold him up" reached the router, the LLM
+    // answered in prose with no tool call, and the turn ended as a no-route
+    // (the teaching reply), not through the error finalizer.
+    let _guard = begin();
+    let ollama = spawn_prose_ollama_stub().await;
+    let _ollama_env = OllamaEnv::set(&ollama.base_url);
+    let (state, app, log) = bbc_rig(5_000, spawn_asr_stub("fold him up").await).await;
+    let first = token_of(&wake(&app).await);
+    // Barge-in: a second wake opens a newer window before the first turn ends.
+    let second = token_of(&wake(&app).await);
+    assert!(second > first);
+
+    let (status, body) = listen(&app, first).await;
+    // A no-route is a graceful non-event: 200, `no_speech`, no error body.
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["result"]["state"], json!("no_speech"), "{body}");
+    assert_eq!(body["error"], Value::Null, "{body}");
+
+    assert_eq!(
+        state.conversation.current().await,
+        Some(second),
+        "the newer window is still open: {body}"
+    );
+    assert!(matches!(
+        state.conversation.intent().await,
+        PlaybackIntent::ListenDucked { .. }
+    ));
+    assert_eq!(
+        count(&log, "POST /unpause"),
+        0,
+        "the superseded no-route turn must not resume playback under the newer turn"
+    );
+
+    // The newer window still ends, and resumes, in its own right.
+    assert_eq!(cancel(&app, second).await, StatusCode::OK);
+    assert_eq!(count(&log, "POST /unpause"), 1);
 }
