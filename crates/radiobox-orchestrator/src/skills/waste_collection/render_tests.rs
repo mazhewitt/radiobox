@@ -97,6 +97,21 @@ fn freshness_failure_text_matches_spec_scenario() {
     );
 }
 
+// spec: waste-collection-schedule/karton-past-end-of-year
+#[test]
+fn karton_past_end_of_year_names_last_karton_date_and_next_year() {
+    // today=2027-01-05, only kuesnacht_2026.yaml embedded; the last
+    // Karton date in that calendar is 2026-12-03.
+    let reg = yaml_only_registry();
+    let today = NaiveDate::from_ymd_opt(2027, 1, 5).unwrap();
+    let prose = render_for_intent(WasteIntent::Next(Stream::Karton), today, &reg);
+    assert_eq!(
+        prose,
+        "I don't have collection dates after 2026-12-03. \
+         The waste calendar needs updating for 2027."
+    );
+}
+
 #[test]
 fn renders_is_tomorrow_yes() {
     let reg = yaml_only_registry();

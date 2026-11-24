@@ -395,7 +395,6 @@ voice-timers/query-remaining-time
 voice-timers/resume-a-paused-timer
 voice-timers/second-timer-adds-instead-of-replacing
 voice-timers/set-a-10-minute-timer-from-voice
-voice-timers/stop-with-no-chime-stops-the-radio-as-today
 voice-timers/timer-survives-a-quadlet-redeploy
 wake-word-loop/a-short-command-spoken-promptly-after-the-wake-word-straddling-the-capture-boundary-is-not-lost-to-a-no-speech-bail
 wake-word-loop/aec-reference-matches-ducked-playback-level
@@ -412,7 +411,6 @@ wake-word-loop/orchestrator-unreachable-is-reported-as-degradation-not-process-f
 wake-word-loop/persistently-unrecoverable-fault-backs-off-instead-of-thrashing
 wake-word-loop/result-arrives-after-deferred-ack-has-started-playing
 wake-word-loop/sustained-unhealthy-health-triggers-a-container-restart
-wake-word-loop/tick-is-sonically-distinct-from-the-boop
 wake-word-loop/wake-stop-captured-cleanly-on-xvf3800-with-radio-at-full-volume
 wake-word-loop/wav-file-cli-works-with-wakeword-service-running
 wakeword-packaging/aliased-capture-device-opens-cleanly-inside-the-container
@@ -421,14 +419,12 @@ wakeword-packaging/canned-cue-directory-constant-is-importable-for-tests
 wakeword-packaging/earcon-asset-is-present-in-the-built-container-image-at-the-runtime-path
 wakeword-packaging/no-earcon-plays-on-wake-detection
 waste-collection-schedule/current-year-yaml-missing
-waste-collection-schedule/karton-past-end-of-year
 waste-collection-schedule/mr-green-outbound-path-bypasses-gluetun
 weather-forecast/is-it-going-to-rain-tomorrow-routes-to-weather-query-tomorrow
 weather-forecast/is-it-raining-in-lugano-tomorrow-routes-to-weather-query-tomorrow-location-lugano
 weather-forecast/open-meteo-5xx-is-treated-as-fetch-failure
 weather-forecast/open-meteo-timeout-is-hard-capped-at-3-seconds-per-attempt
 weather-forecast/the-prose-call-carries-no-tools
-weather-forecast/this-week-template-uses-the-uniform-shape
 weather-forecast/weather-here-does-not-populate-location
 weather-forecast/what-s-the-forecast-for-the-week-routes-to-weather-query-this-week
 weather-forecast/what-s-the-weather-in-flims-routes-to-weather-query-today-location-flims
