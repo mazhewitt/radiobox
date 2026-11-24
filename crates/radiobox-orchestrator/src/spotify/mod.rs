@@ -55,6 +55,9 @@ const API_DEFAULT: &str = "https://api.spotify.com";
 const ACCOUNTS_BASE_ENV: &str = "RADIOBOX_SPOTIFY_ACCOUNTS_BASE";
 const API_BASE_ENV: &str = "RADIOBOX_SPOTIFY_API_BASE";
 const REFRESH_LEEWAY: Duration = Duration::from_secs(5 * 60);
+/// Default for [`SpotifyClient::play_confirm_timeout`] (the spec default of the
+/// auto-resume confirmation window).
+const DEFAULT_PLAY_CONFIRM_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// Resolve a Spotify base URL from `env_var`, falling back to `default` when
 /// the variable is unset or blank. Unset → real Spotify (the Pi); set → a
@@ -105,6 +108,9 @@ pub struct SpotifyClient {
     /// playback on. The wake-word pause is aimed at it (see
     /// [`SpotifyClient::pause_played_device`]). `None` until a play succeeds.
     pub(in crate::spotify) played_device_id: Arc<std::sync::Mutex<Option<String>>>,
+    /// How long a play that Spotify answered with 403 "Restriction violated"
+    /// waits for librespot's `playing` event before it counts as failed.
+    pub(in crate::spotify) play_confirm_timeout: Duration,
 }
 
 impl SpotifyClient {
@@ -154,6 +160,7 @@ impl SpotifyClient {
             device_name: "Radiobox".to_string(),
             activity: autoresume::PlayerActivity::default(),
             played_device_id: Arc::default(),
+            play_confirm_timeout: DEFAULT_PLAY_CONFIRM_TIMEOUT,
         }
     }
 
@@ -188,6 +195,14 @@ impl SpotifyClient {
     pub fn with_endpoints(mut self, accounts: String, api: String) -> Self {
         self.accounts_base = accounts;
         self.api_base = api;
+        self
+    }
+
+    /// Override how long a refused play waits for librespot to report
+    /// `playing`. Production applies `Config.autoresume_confirm_timeout_ms`,
+    /// the same bound the auto-resume gives librespot to start.
+    pub fn with_play_confirm_timeout(mut self, timeout: Duration) -> Self {
+        self.play_confirm_timeout = timeout;
         self
     }
 }

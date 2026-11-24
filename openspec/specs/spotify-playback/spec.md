@@ -374,6 +374,8 @@ The Spotify client SHALL look up the librespot device by `name == "Radiobox"` vi
 
 When a **user-initiated** `play_spotify` finds no device named `Radiobox` in `GET /v1/me/player/devices`, the orchestrator SHALL attempt a reclaim of the kitchen Connect device (per the `spotify-speaker-reclaim` capability) and, if `Radiobox` re-registers within the reclaim timeout, retry the play exactly once. The spoken error "The kitchen speaker isn't online for Spotify." SHALL be the terminal fallback, emitted only when the device is still absent after the reclaim attempt. Background audio-ducking `pause`/`unpause` calls SHALL NOT trigger reclaim and SHALL remain best-effort.
 
+A `403` "Restriction violated" answer to `PUT /v1/me/player/play` SHALL NOT by itself decide the outcome of a play: Spotify gives it both when playback starts anyway (a play issued just after librespot restarted) and when librespot could not load the item. The play SHALL count as started only once librespot reports `playing` at or after the start of that play, within a bounded confirmation window (default 5 s, the auto-resume confirmation window). Without that report the play SHALL be treated as a rejected play: no success is reported, the device is not remembered as the playing device, and the user hears the same spoken error as for any other rejected play: "Sorry, Spotify wouldn't play that." The Spotify-unreachable wording is reserved for requests Spotify did not answer, or answered with a `5xx`.
+
 #### Scenario: Device lookup precedes every play
 
 - **WHEN** the orchestrator dispatches `play_spotify(query)`
@@ -413,6 +415,23 @@ When a **user-initiated** `play_spotify` finds no device named `Radiobox` in `GE
 - **THEN** the orchestrator returns a spoken response: "The kitchen speaker isn't online for Spotify."
 - **AND** no `PUT /v1/me/player/play` request is issued
 - **AND** no `PUT /v1/me/player` transfer request is issued
+
+#### Scenario: A refused play that starts anyway is a success
+
+- **GIVEN** the transfer to `Radiobox` is accepted
+- **WHEN** `PUT /v1/me/player/play` answers `403` "Restriction violated"
+- **AND** librespot reports `playing` within the confirmation window
+- **THEN** the play succeeds and no spoken error is produced
+- **AND** `Radiobox` is remembered as the device the play started on
+
+#### Scenario: A refused play that never starts is a failure
+
+- **GIVEN** the transfer to `Radiobox` is accepted
+- **WHEN** `PUT /v1/me/player/play` answers `403` "Restriction violated"
+- **AND** librespot does not report `playing` within the confirmation window (a `playing` from before this play does not count)
+- **THEN** the play fails as a rejected play (`spotify_play_failed` on the MCP surface; on the voice path the user hears "Sorry, Spotify wouldn't play that.", not the Spotify-unreachable error, because Spotify answered)
+- **AND** no success is reported for the turn
+- **AND** `Radiobox` is not remembered as the device the play started on
 
 ### Requirement: Spotify next and previous on the named Connect device
 

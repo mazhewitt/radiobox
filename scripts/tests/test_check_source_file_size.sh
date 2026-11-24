@@ -378,11 +378,13 @@ fi
 # grandfathered file is decomposed below the bound (bbc-episode-navigation
 # split the inline test modules out of follow_up.rs and on_demand.rs: 25 → 23;
 # bbc-episode-stepping lifted the selector out of spotify/episodes.rs: 23 → 22;
-# config-test-builder shrank whatsapp_inbound.rs under the bound: 22 → 21).
-if grep -q "$expected_grand grandfathered" <<<"$out" && [[ "$expected_grand" -eq 20 ]]; then
-  ok "the gate reports $expected_grand grandfathered entries (baseline has 20)"
+# config-test-builder shrank whatsapp_inbound.rs under the bound: 22 → 21;
+# spotify-track-play-refused-silent moved the inline test module out of
+# spotify/playback.rs: 20 → 19).
+if grep -q "$expected_grand grandfathered" <<<"$out" && [[ "$expected_grand" -eq 19 ]]; then
+  ok "the gate reports $expected_grand grandfathered entries (baseline has 19)"
 else
-  bad "expected '$expected_grand grandfathered' and 20 baseline entries; out=$out"
+  bad "expected '$expected_grand grandfathered' and 19 baseline entries; out=$out"
 fi
 
 # ── 16. jj WORKSPACE — enumeration must not depend on .git ─────────────────

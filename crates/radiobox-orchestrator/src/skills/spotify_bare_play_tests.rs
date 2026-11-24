@@ -90,6 +90,19 @@ async fn bare_play_ctx_with_config(
     api: &MockServer,
     last_spotify: Option<LastSpotify>,
 ) -> OrchestratorContext {
+    bare_play_ctx_with_client(config, dir, accounts, api, last_spotify, |client| client).await
+}
+
+/// As [`bare_play_ctx_with_config`], with `tune` applied to the
+/// wiremock-backed client before it goes into the state.
+async fn bare_play_ctx_with_client(
+    config: Config,
+    dir: &TempDir,
+    accounts: &MockServer,
+    api: &MockServer,
+    last_spotify: Option<LastSpotify>,
+    tune: impl FnOnce(crate::spotify::SpotifyClient) -> crate::spotify::SpotifyClient,
+) -> OrchestratorContext {
     let token_path = dir.path().join("spotify-token.json");
     std::fs::write(
         &token_path,
@@ -114,10 +127,10 @@ async fn bare_play_ctx_with_config(
         .mount(accounts)
         .await;
 
-    let spotify_client = Arc::new(
+    let spotify_client = Arc::new(tune(
         crate::spotify::SpotifyClient::from_token_file(token_path)
             .with_endpoints(accounts.uri(), api.uri()),
-    );
+    ));
 
     let base = ServerState::new(config).expect("state");
     let mut inner = Arc::try_unwrap(base).unwrap_or_else(|_| panic!("no other Arc references"));
@@ -945,6 +958,78 @@ async fn bare_play_resume_check_5xx_speaks_unreachable_without_clarify_or_cold_r
     assert_eq!(
         speech.spoken().await,
         vec!["Sorry, Spotify isn't reachable right now.".to_string()]
+    );
+}
+
+// spec: spotify-playback/a-refused-play-that-never-starts-is-a-failure
+#[tokio::test]
+async fn refused_play_that_never_starts_says_spotify_would_not_play_it() {
+    // Pi, 2026-11-23: the search found the track, the play answered 403
+    // "Restriction violated" and nothing started. Spotify was reachable, so
+    // the spoken error must not say it was not.
+    let dir = TempDir::new().unwrap();
+    let accounts = MockServer::start().await;
+    let api = MockServer::start().await;
+    let speech = SpeechDoubles::start().await;
+
+    Mock::given(method("GET"))
+        .and(path("/v1/search"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "tracks": {"items": [
+                {"uri": "spotify:track:GAM", "name": "Generals And Majors"}
+            ]}
+        })))
+        .mount(&api)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/v1/me/player/devices"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(devices_body(true)))
+        .mount(&api)
+        .await;
+    Mock::given(method("PUT"))
+        .and(path("/v1/me/player"))
+        .respond_with(ResponseTemplate::new(204))
+        .mount(&api)
+        .await;
+    Mock::given(method("PUT"))
+        .and(path("/v1/me/player/play"))
+        .respond_with(ResponseTemplate::new(403).set_body_string(
+            r#"{"error":{"status":403,"message":"Player command failed: Restriction violated","reason":"UNKNOWN"}}"#,
+        ))
+        .expect(1)
+        .mount(&api)
+        .await;
+
+    // No librespot `playing` event ever arrives; a short confirmation window
+    // keeps the test fast.
+    let ctx = bare_play_ctx_with_client(speech.config(&dir), &dir, &accounts, &api, None, |c| {
+        c.with_play_confirm_timeout(std::time::Duration::from_millis(50))
+    })
+    .await;
+    let command = ResolvedCommand {
+        playable: ResolvedPlayable::PlaySpotify {
+            track: Some("generals and majors".to_string()),
+            album: None,
+            artist: Some("xtc".to_string()),
+            playlist: None,
+            show: None,
+            genre: None,
+            year: None,
+            episode: None,
+            query: None,
+        },
+        heard_text: "play generals and majors by xtc on spotify".to_string(),
+    };
+
+    let failure = dispatch_play_spotify(&ctx, &command, IntentVia::Llm)
+        .await
+        .expect_err("a refused play that never starts is a failure");
+
+    assert_eq!(failure.kind, SkillFailureKind::SpotifyPlayFailed);
+    assert_eq!(failure.message, "spotify_play_failed");
+    assert_eq!(
+        speech.spoken().await,
+        vec!["Sorry, Spotify wouldn't play that.".to_string()]
     );
 }
 

@@ -24,6 +24,8 @@
 //! - device not found (librespot offline) → "The kitchen speaker isn't
 //!   online for Spotify."
 //! - 5xx / unreachable → "Sorry, Spotify isn't reachable right now."
+//! - a request Spotify answered and refused (4xx, or a 403 after which
+//!   nothing started) → "Sorry, Spotify wouldn't play that."
 //! - LLM emits no tool call OR a non-`play_spotify` tool call → silent.
 //! - LLM emits `play_spotify` with an empty structured query AND no
 //!   freeform query (bare "play spotify") → F10

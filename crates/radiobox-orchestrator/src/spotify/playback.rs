@@ -1,3 +1,5 @@
+use std::time::{Duration, Instant};
+
 use reqwest::{Method, StatusCode};
 use serde::Deserialize;
 use tracing::{info, warn};
@@ -10,11 +12,17 @@ use super::SpotifyClient;
 /// redundant or arrives before a just-(re)started device is ready to accept
 /// remote control — e.g. the retried play immediately after a reclaim restart
 /// (reclaim-kitchen-spotify-speaker), or a transfer to a device already active
-/// on that context. Playback still proceeds on the device, so this is treated
-/// as benign rather than mapped to the harsh "Spotify isn't reachable" error.
+/// on that context. Playback usually still proceeds on the device, so on a
+/// transfer it is not mapped to the harsh "Spotify isn't reachable" error. On
+/// the play step it is not proof either way: librespot also answers it when it
+/// could not load what was asked (Pi, 2026-11-23), so `play_context` counts it
+/// as a success only once librespot reports `playing`.
 fn is_benign_restriction(status: StatusCode, body: &str) -> bool {
     status == StatusCode::FORBIDDEN && body.contains("Restriction violated")
 }
+
+/// How often a refused play re-checks for librespot's `playing` event.
+const PLAY_CONFIRM_POLL: Duration = Duration::from_millis(50);
 
 #[derive(Deserialize, Debug)]
 struct CurrentlyPlayingResponse {
@@ -55,6 +63,10 @@ impl SpotifyClient {
         kind: &ContextKind,
         device: &DeviceInfo,
     ) -> Result<(), SpotifyError> {
+        // Baseline for confirming a refused play (below). Taken before the
+        // transfer so a `playing` that beats either response counts, and one
+        // from an earlier session cannot.
+        let started_at = Instant::now();
         let body = serde_json::json!({
             "device_ids": [device.id],
             "play": false,
@@ -127,18 +139,29 @@ impl SpotifyClient {
             });
         }
         if is_benign_restriction(status, &text) {
-            // Playback is starting (or already active) on the device even though
-            // Spotify rejected the command — music is the ack, so treat as
-            // success rather than speaking the unreachable error. This is the
-            // readiness race the reclaim retry path hits right after a librespot
-            // restart. See reclaim-kitchen-spotify-speaker.
+            // Spotify refused the command, yet playback may be starting anyway
+            // — the readiness race the reclaim retry hits right after a
+            // librespot restart (reclaim-kitchen-spotify-speaker). The same
+            // 403 is what comes back when librespot failed to load the item,
+            // so the refusal settles nothing: librespot's `playing` event does.
+            if self.playing_confirmed_since(started_at).await {
+                warn!(
+                    target: "spotify",
+                    status = status.as_u16(),
+                    kind = kind.as_str(),
+                    "play returned 403 Restriction violated but librespot reports playing — treating as success"
+                );
+                self.remember_played_device(device);
+                return Ok(());
+            }
             warn!(
                 target: "spotify",
                 status = status.as_u16(),
-                "play returned 403 Restriction violated — benign (playback proceeds on device), treating as success"
+                kind = kind.as_str(),
+                uri = context_uri,
+                confirm_timeout_ms = self.play_confirm_timeout.as_millis() as u64,
+                "play returned 403 Restriction violated and librespot never reported playing — nothing started"
             );
-            self.remember_played_device(device);
-            return Ok(());
         }
         Err(SpotifyError::Rejected {
             status: status.as_u16(),
@@ -166,6 +189,21 @@ impl SpotifyClient {
                 self.pause_at(&path).await
             }
             None => self.pause().await,
+        }
+    }
+
+    /// Wait up to `play_confirm_timeout` for a librespot `playing` event at or
+    /// after `since`.
+    async fn playing_confirmed_since(&self, since: Instant) -> bool {
+        let deadline = Instant::now() + self.play_confirm_timeout;
+        loop {
+            if self.activity.playing_since(since) {
+                return true;
+            }
+            if Instant::now() >= deadline {
+                return false;
+            }
+            tokio::time::sleep(PLAY_CONFIRM_POLL).await;
         }
     }
 
@@ -447,739 +485,8 @@ impl SpotifyClient {
 }
 
 #[cfg(test)]
-mod tests {
-    use serde_json::json;
-    use tempfile::TempDir;
-    use wiremock::matchers::{body_json, header, method, path, query_param};
-    use wiremock::{Mock, MockServer, ResponseTemplate};
-
-    use super::super::tests_common::{
-        build_client, setup_with_device, standard_search_setup, write_token,
-    };
-    use super::super::{ContextKind, DeviceInfo, NowPlaying, SpotifyError};
-
-    #[tokio::test]
-    async fn currently_playing_uri_requests_episode_additional_types_and_returns_uri() {
-        let (_dir, token_path, accounts, api) = standard_search_setup().await;
-        // The `additional_types=episode` query param is load-bearing: without
-        // it Spotify returns only track items, so podcast episodes never
-        // surface and the relative-ordinal path always misses. Pin it.
-        Mock::given(method("GET"))
-            .and(path("/v1/me/player/currently-playing"))
-            .and(query_param("additional_types", "episode"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "item": {"uri": "spotify:episode:E4", "name": "Ep 4"}
-            })))
-            .expect(1)
-            .mount(&api)
-            .await;
-        let client = build_client(&token_path, &accounts.uri(), &api.uri()).await;
-        let uri = client
-            .currently_playing_uri()
-            .await
-            .expect("should succeed");
-        assert_eq!(uri.as_deref(), Some("spotify:episode:E4"));
-    }
-
-    #[tokio::test]
-    async fn currently_playing_uri_204_is_none() {
-        let (_dir, token_path, accounts, api) = standard_search_setup().await;
-        Mock::given(method("GET"))
-            .and(path("/v1/me/player/currently-playing"))
-            .respond_with(ResponseTemplate::new(204))
-            .expect(1)
-            .mount(&api)
-            .await;
-        let client = build_client(&token_path, &accounts.uri(), &api.uri()).await;
-        let uri = client
-            .currently_playing_uri()
-            .await
-            .expect("should succeed");
-        assert!(uri.is_none());
-    }
-
-    #[tokio::test]
-    async fn play_context_transfers_when_device_inactive_then_plays() {
-        let dir = TempDir::new().unwrap();
-        let token_path = write_token(&dir, "RT");
-
-        let accounts = MockServer::start().await;
-        let api = MockServer::start().await;
-
-        Mock::given(method("POST"))
-            .and(path("/api/token"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "access_token": "AT", "refresh_token": "RT", "expires_in": 3600, "token_type": "Bearer"
-            })))
-            .mount(&accounts)
-            .await;
-
-        Mock::given(method("PUT"))
-            .and(path("/v1/me/player"))
-            .respond_with(ResponseTemplate::new(204))
-            .expect(1)
-            .mount(&api)
-            .await;
-
-        Mock::given(method("PUT"))
-            .and(path("/v1/me/player/play"))
-            .and(query_param("device_id", "kitchen-id"))
-            .respond_with(ResponseTemplate::new(204))
-            .expect(1)
-            .mount(&api)
-            .await;
-
-        let client = build_client(&token_path, &accounts.uri(), &api.uri()).await;
-        let device = DeviceInfo {
-            id: "kitchen-id".to_string(),
-            is_active: false,
-        };
-        client
-            .play_context("spotify:album:ALB1", &ContextKind::Album, &device)
-            .await
-            .expect("play_context");
-    }
-
-    #[tokio::test]
-    async fn play_context_always_transfers() {
-        // Even when is_active == true, the client MUST issue the transfer call
-        // (PUT /v1/me/player with play: false) before the play call.
-        let dir = TempDir::new().unwrap();
-        let token_path = write_token(&dir, "RT");
-
-        let accounts = MockServer::start().await;
-        let api = MockServer::start().await;
-
-        Mock::given(method("POST"))
-            .and(path("/api/token"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "access_token": "AT", "refresh_token": "RT", "expires_in": 3600, "token_type": "Bearer"
-            })))
-            .mount(&accounts)
-            .await;
-
-        Mock::given(method("PUT"))
-            .and(path("/v1/me/player"))
-            .and(body_json(
-                json!({ "device_ids": ["kitchen-id"], "play": false }),
-            ))
-            .respond_with(ResponseTemplate::new(204))
-            .expect(1)
-            .mount(&api)
-            .await;
-
-        Mock::given(method("PUT"))
-            .and(path("/v1/me/player/play"))
-            .respond_with(ResponseTemplate::new(204))
-            .expect(1)
-            .mount(&api)
-            .await;
-
-        let client = build_client(&token_path, &accounts.uri(), &api.uri()).await;
-        let device = DeviceInfo {
-            id: "kitchen-id".to_string(),
-            is_active: true,
-        };
-        client
-            .play_context("spotify:playlist:PL1", &ContextKind::Playlist, &device)
-            .await
-            .expect("play_context");
-    }
-
-    #[tokio::test]
-    async fn play_context_routes_to_radiobox_when_phone_is_focused() {
-        let dir = TempDir::new().unwrap();
-        let token_path = write_token(&dir, "RT");
-
-        let accounts = MockServer::start().await;
-        let api = MockServer::start().await;
-
-        Mock::given(method("POST"))
-            .and(path("/api/token"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "access_token": "AT", "refresh_token": "RT", "expires_in": 3600, "token_type": "Bearer"
-            })))
-            .mount(&accounts)
-            .await;
-
-        Mock::given(method("GET"))
-            .and(path("/v1/me/player/devices"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "devices": [
-                    {"id": "phone-id", "name": "iPhone", "is_active": true, "type": "Smartphone"},
-                    {"id": "kitchen-id", "name": "Radiobox", "is_active": false, "type": "Speaker"},
-                ]
-            })))
-            .mount(&api)
-            .await;
-
-        Mock::given(method("PUT"))
-            .and(path("/v1/me/player"))
-            .and(body_json(
-                json!({ "device_ids": ["kitchen-id"], "play": false }),
-            ))
-            .respond_with(ResponseTemplate::new(204))
-            .expect(1)
-            .mount(&api)
-            .await;
-
-        Mock::given(method("PUT"))
-            .and(path("/v1/me/player/play"))
-            .and(query_param("device_id", "kitchen-id"))
-            .respond_with(ResponseTemplate::new(204))
-            .expect(1)
-            .mount(&api)
-            .await;
-
-        let client = build_client(&token_path, &accounts.uri(), &api.uri()).await;
-        let device = client
-            .lookup_device_by_name("Radiobox")
-            .await
-            .expect("lookup ok")
-            .expect("Radiobox present");
-        assert_eq!(device.id, "kitchen-id");
-        assert!(
-            !device.is_active,
-            "Radiobox should be reported inactive — the phone is focused"
-        );
-        client
-            .play_context("spotify:album:ALB2", &ContextKind::Album, &device)
-            .await
-            .expect("play_context");
-    }
-
-    #[tokio::test]
-    async fn play_context_track_uses_uris_body() {
-        let dir = TempDir::new().unwrap();
-        let token_path = write_token(&dir, "RT");
-
-        let accounts = MockServer::start().await;
-        let api = MockServer::start().await;
-
-        Mock::given(method("POST"))
-            .and(path("/api/token"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "access_token": "AT", "refresh_token": "RT", "expires_in": 3600, "token_type": "Bearer"
-            })))
-            .mount(&accounts)
-            .await;
-
-        Mock::given(method("PUT"))
-            .and(path("/v1/me/player"))
-            .respond_with(ResponseTemplate::new(204))
-            .expect(1)
-            .mount(&api)
-            .await;
-
-        Mock::given(method("PUT"))
-            .and(path("/v1/me/player/play"))
-            .and(body_json(json!({"uris": ["spotify:track:RUTH"]})))
-            .respond_with(ResponseTemplate::new(204))
-            .expect(1)
-            .mount(&api)
-            .await;
-
-        let client = build_client(&token_path, &accounts.uri(), &api.uri()).await;
-        let device = DeviceInfo {
-            id: "kitchen-id".to_string(),
-            is_active: true,
-        };
-        client
-            .play_context("spotify:track:RUTH", &ContextKind::Track, &device)
-            .await
-            .expect("play_context");
-    }
-
-    #[tokio::test]
-    async fn play_context_album_uses_context_uri_body() {
-        let dir = TempDir::new().unwrap();
-        let token_path = write_token(&dir, "RT");
-
-        let accounts = MockServer::start().await;
-        let api = MockServer::start().await;
-
-        Mock::given(method("POST"))
-            .and(path("/api/token"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "access_token": "AT", "refresh_token": "RT", "expires_in": 3600, "token_type": "Bearer"
-            })))
-            .mount(&accounts)
-            .await;
-
-        Mock::given(method("PUT"))
-            .and(path("/v1/me/player"))
-            .respond_with(ResponseTemplate::new(204))
-            .expect(1)
-            .mount(&api)
-            .await;
-
-        Mock::given(method("PUT"))
-            .and(path("/v1/me/player/play"))
-            .and(body_json(json!({"context_uri": "spotify:album:ABC"})))
-            .respond_with(ResponseTemplate::new(204))
-            .expect(1)
-            .mount(&api)
-            .await;
-
-        let client = build_client(&token_path, &accounts.uri(), &api.uri()).await;
-        let device = DeviceInfo {
-            id: "kitchen-id".to_string(),
-            is_active: true,
-        };
-        client
-            .play_context("spotify:album:ABC", &ContextKind::Album, &device)
-            .await
-            .expect("play_context");
-    }
-
-    #[tokio::test]
-    async fn play_context_show_uses_context_uri_body() {
-        // add-spotify-podcasts spec scenario "Show context URI plays
-        // without an episode lookup": Show MUST dispatch via
-        // `context_uri`, NOT `uris=[...]`. Spotify Connect handles
-        // episode selection server-side; the orchestrator never fetches
-        // `/v1/shows/{id}/episodes`.
-        let dir = TempDir::new().unwrap();
-        let token_path = write_token(&dir, "RT");
-
-        let accounts = MockServer::start().await;
-        let api = MockServer::start().await;
-
-        Mock::given(method("POST"))
-            .and(path("/api/token"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "access_token": "AT", "refresh_token": "RT", "expires_in": 3600, "token_type": "Bearer"
-            })))
-            .mount(&accounts)
-            .await;
-
-        Mock::given(method("PUT"))
-            .and(path("/v1/me/player"))
-            .respond_with(ResponseTemplate::new(204))
-            .expect(1)
-            .mount(&api)
-            .await;
-
-        Mock::given(method("PUT"))
-            .and(path("/v1/me/player/play"))
-            .and(body_json(
-                json!({"context_uri": "spotify:show:5L9aXxRO2X3iSJjvgFhEsa"}),
-            ))
-            .respond_with(ResponseTemplate::new(204))
-            .expect(1)
-            .mount(&api)
-            .await;
-
-        let client = build_client(&token_path, &accounts.uri(), &api.uri()).await;
-        let device = DeviceInfo {
-            id: "kitchen-id".to_string(),
-            is_active: true,
-        };
-        client
-            .play_context(
-                "spotify:show:5L9aXxRO2X3iSJjvgFhEsa",
-                &ContextKind::Show,
-                &device,
-            )
-            .await
-            .expect("play_context");
-    }
-
-    #[tokio::test]
-    async fn play_context_episode_uses_uris_body() {
-        // add-spotify-podcast-latest task 1.3: Episode dispatches via
-        // `uris=[...]`, not `context_uri`. Spotify requires this shape
-        // for single-episode playback; `context_uri` with an episode URI
-        // results in HTTP 400.
-        let dir = TempDir::new().unwrap();
-        let token_path = write_token(&dir, "RT");
-
-        let accounts = MockServer::start().await;
-        let api = MockServer::start().await;
-
-        Mock::given(method("POST"))
-            .and(path("/api/token"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "access_token": "AT", "refresh_token": "RT", "expires_in": 3600, "token_type": "Bearer"
-            })))
-            .mount(&accounts)
-            .await;
-
-        Mock::given(method("PUT"))
-            .and(path("/v1/me/player"))
-            .respond_with(ResponseTemplate::new(204))
-            .expect(1)
-            .mount(&api)
-            .await;
-
-        Mock::given(method("PUT"))
-            .and(path("/v1/me/player/play"))
-            .and(body_json(json!({"uris": ["spotify:episode:EP1"]})))
-            .respond_with(ResponseTemplate::new(204))
-            .expect(1)
-            .mount(&api)
-            .await;
-
-        let client = build_client(&token_path, &accounts.uri(), &api.uri()).await;
-        let device = DeviceInfo {
-            id: "kitchen-id".to_string(),
-            is_active: true,
-        };
-        client
-            .play_context("spotify:episode:EP1", &ContextKind::Episode, &device)
-            .await
-            .expect("play_context");
-    }
-
-    #[tokio::test]
-    async fn play_context_403_restriction_violated_on_play_is_benign_success() {
-        // Field-observed (Pi, 2026-06-13): a play issued right after a reclaim
-        // restarted librespot returns 403 "Restriction violated" but playback
-        // still starts. Treat it as success, not the harsh unreachable error.
-        let dir = TempDir::new().unwrap();
-        let token_path = write_token(&dir, "RT");
-        let accounts = MockServer::start().await;
-        let api = MockServer::start().await;
-        Mock::given(method("POST"))
-            .and(path("/api/token"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "access_token": "AT", "refresh_token": "RT", "expires_in": 3600, "token_type": "Bearer"
-            })))
-            .mount(&accounts)
-            .await;
-        Mock::given(method("PUT"))
-            .and(path("/v1/me/player"))
-            .respond_with(ResponseTemplate::new(204))
-            .expect(1)
-            .mount(&api)
-            .await;
-        Mock::given(method("PUT"))
-            .and(path("/v1/me/player/play"))
-            .respond_with(ResponseTemplate::new(403).set_body_string(
-                r#"{"error":{"status":403,"message":"Player command failed: Restriction violated","reason":"UNKNOWN"}}"#,
-            ))
-            .expect(1)
-            .mount(&api)
-            .await;
-        let client = build_client(&token_path, &accounts.uri(), &api.uri()).await;
-        let device = DeviceInfo {
-            id: "kitchen-id".to_string(),
-            is_active: false,
-        };
-        client
-            .play_context("spotify:album:ALB1", &ContextKind::Album, &device)
-            .await
-            .expect("403 Restriction violated on play must be benign success");
-    }
-
-    #[tokio::test]
-    async fn play_context_403_restriction_violated_on_transfer_proceeds_to_play() {
-        // A 403 Restriction violated on the transfer must not abort — the play
-        // call still runs (and here succeeds).
-        let dir = TempDir::new().unwrap();
-        let token_path = write_token(&dir, "RT");
-        let accounts = MockServer::start().await;
-        let api = MockServer::start().await;
-        Mock::given(method("POST"))
-            .and(path("/api/token"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "access_token": "AT", "refresh_token": "RT", "expires_in": 3600, "token_type": "Bearer"
-            })))
-            .mount(&accounts)
-            .await;
-        Mock::given(method("PUT"))
-            .and(path("/v1/me/player"))
-            .respond_with(ResponseTemplate::new(403).set_body_string(
-                r#"{"error":{"status":403,"message":"Player command failed: Restriction violated"}}"#,
-            ))
-            .expect(1)
-            .mount(&api)
-            .await;
-        Mock::given(method("PUT"))
-            .and(path("/v1/me/player/play"))
-            .respond_with(ResponseTemplate::new(204))
-            .expect(1)
-            .mount(&api)
-            .await;
-        let client = build_client(&token_path, &accounts.uri(), &api.uri()).await;
-        let device = DeviceInfo {
-            id: "kitchen-id".to_string(),
-            is_active: false,
-        };
-        client
-            .play_context("spotify:playlist:PL1", &ContextKind::Playlist, &device)
-            .await
-            .expect("403 Restriction violated on transfer must proceed to play");
-    }
-
-    #[tokio::test]
-    async fn play_context_non_restriction_403_still_errors() {
-        // Regression guard: only "Restriction violated" 403s are benign. Any
-        // other 403 (e.g. a scope/permission failure) must still surface.
-        let dir = TempDir::new().unwrap();
-        let token_path = write_token(&dir, "RT");
-        let accounts = MockServer::start().await;
-        let api = MockServer::start().await;
-        Mock::given(method("POST"))
-            .and(path("/api/token"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "access_token": "AT", "refresh_token": "RT", "expires_in": 3600, "token_type": "Bearer"
-            })))
-            .mount(&accounts)
-            .await;
-        Mock::given(method("PUT"))
-            .and(path("/v1/me/player"))
-            .respond_with(ResponseTemplate::new(204))
-            .mount(&api)
-            .await;
-        Mock::given(method("PUT"))
-            .and(path("/v1/me/player/play"))
-            .respond_with(ResponseTemplate::new(403).set_body_string(
-                r#"{"error":{"status":403,"message":"Insufficient client scope"}}"#,
-            ))
-            .mount(&api)
-            .await;
-        let client = build_client(&token_path, &accounts.uri(), &api.uri()).await;
-        let device = DeviceInfo {
-            id: "kitchen-id".to_string(),
-            is_active: true,
-        };
-        let err = client
-            .play_context("spotify:album:ABC", &ContextKind::Album, &device)
-            .await
-            .expect_err("a non-restriction 403 must still error");
-        assert!(matches!(err, SpotifyError::Rejected { status: 403, .. }));
-    }
-
-    #[tokio::test]
-    async fn pause_calls_pause_endpoint() {
-        let dir = TempDir::new().unwrap();
-        let token_path = write_token(&dir, "RT");
-
-        let accounts = MockServer::start().await;
-        let api = MockServer::start().await;
-
-        Mock::given(method("POST"))
-            .and(path("/api/token"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "access_token": "AT", "refresh_token": "RT", "expires_in": 3600, "token_type": "Bearer"
-            })))
-            .mount(&accounts)
-            .await;
-
-        // Body-less PUTs MUST carry Content-Length: 0 — Spotify's API
-        // gateway rejects without it.
-        Mock::given(method("PUT"))
-            .and(path("/v1/me/player/pause"))
-            .and(header("content-length", "0"))
-            .respond_with(ResponseTemplate::new(204))
-            .expect(1)
-            .mount(&api)
-            .await;
-
-        let client = build_client(&token_path, &accounts.uri(), &api.uri()).await;
-        client.pause().await.expect("pause");
-    }
-
-    #[tokio::test]
-    async fn pause_404_maps_to_device_not_found() {
-        let dir = TempDir::new().unwrap();
-        let token_path = write_token(&dir, "RT");
-
-        let accounts = MockServer::start().await;
-        let api = MockServer::start().await;
-
-        Mock::given(method("POST"))
-            .and(path("/api/token"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "access_token": "AT", "refresh_token": "RT", "expires_in": 3600, "token_type": "Bearer"
-            })))
-            .mount(&accounts)
-            .await;
-
-        Mock::given(method("PUT"))
-            .and(path("/v1/me/player/pause"))
-            .respond_with(
-                ResponseTemplate::new(404)
-                    .set_body_string(r#"{"error":{"status":404,"message":"Device not found"}}"#),
-            )
-            .mount(&api)
-            .await;
-
-        let client = build_client(&token_path, &accounts.uri(), &api.uri()).await;
-        let err = client.pause().await.expect_err("should fail");
-        assert!(matches!(err, SpotifyError::DeviceNotFound { .. }));
-    }
-
-    #[tokio::test]
-    async fn currently_playing_204_is_idle() {
-        let dir = TempDir::new().unwrap();
-        let token_path = write_token(&dir, "RT");
-
-        let accounts = MockServer::start().await;
-        let api = MockServer::start().await;
-
-        Mock::given(method("POST"))
-            .and(path("/api/token"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "access_token": "AT", "refresh_token": "RT", "expires_in": 3600, "token_type": "Bearer"
-            })))
-            .mount(&accounts)
-            .await;
-
-        Mock::given(method("GET"))
-            .and(path("/v1/me/player/currently-playing"))
-            .respond_with(ResponseTemplate::new(204))
-            .mount(&api)
-            .await;
-
-        let client = build_client(&token_path, &accounts.uri(), &api.uri()).await;
-        let np = client.currently_playing().await.expect("ok");
-        assert_eq!(np, NowPlaying::Idle);
-    }
-
-    #[tokio::test]
-    async fn currently_playing_maps_track_to_playing() {
-        let dir = TempDir::new().unwrap();
-        let token_path = write_token(&dir, "RT");
-
-        let accounts = MockServer::start().await;
-        let api = MockServer::start().await;
-
-        Mock::given(method("POST"))
-            .and(path("/api/token"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "access_token": "AT", "refresh_token": "RT", "expires_in": 3600, "token_type": "Bearer"
-            })))
-            .mount(&accounts)
-            .await;
-
-        Mock::given(method("GET"))
-            .and(path("/v1/me/player/currently-playing"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "progress_ms": 42000,
-                "item": {
-                    "name": "Track Name",
-                    "duration_ms": 180000,
-                    "artists": [{"name": "The Weeknd"}]
-                }
-            })))
-            .mount(&api)
-            .await;
-
-        let client = build_client(&token_path, &accounts.uri(), &api.uri()).await;
-        let np = client.currently_playing().await.expect("ok");
-        match np {
-            NowPlaying::Playing {
-                title,
-                artist,
-                position_ms,
-                duration_ms,
-            } => {
-                assert_eq!(title, "Track Name");
-                assert_eq!(artist.as_deref(), Some("The Weeknd"));
-                assert_eq!(position_ms, 42000);
-                assert_eq!(duration_ms, Some(180000));
-            }
-            other => panic!("expected Playing, got {:?}", other),
-        }
-    }
-
-    #[tokio::test]
-    async fn next_posts_to_next_endpoint_with_device_id() {
-        let (_dir, token_path, accounts, api) = setup_with_device("kitchen-id", "Radiobox").await;
-
-        Mock::given(method("POST"))
-            .and(path("/v1/me/player/next"))
-            .and(query_param("device_id", "kitchen-id"))
-            .respond_with(ResponseTemplate::new(204))
-            .expect(1)
-            .mount(&api)
-            .await;
-
-        let client = build_client(&token_path, &accounts.uri(), &api.uri()).await;
-        client.next().await.expect("next");
-    }
-
-    #[tokio::test]
-    async fn next_404_maps_to_no_active_session() {
-        let (_dir, token_path, accounts, api) = setup_with_device("kitchen-id", "Radiobox").await;
-
-        Mock::given(method("POST"))
-            .and(path("/v1/me/player/next"))
-            .respond_with(ResponseTemplate::new(404))
-            .mount(&api)
-            .await;
-
-        let client = build_client(&token_path, &accounts.uri(), &api.uri()).await;
-        let err = client.next().await.expect_err("should fail");
-        assert!(matches!(err, SpotifyError::NoActiveSession));
-    }
-
-    // spec: spotify-playback/previous-succeeds-against-a-live-spotify-session
-    #[tokio::test]
-    async fn previous_posts_to_previous_endpoint_with_device_id() {
-        let (_dir, token_path, accounts, api) = setup_with_device("kitchen-id", "Radiobox").await;
-
-        Mock::given(method("POST"))
-            .and(path("/v1/me/player/previous"))
-            .and(query_param("device_id", "kitchen-id"))
-            .respond_with(ResponseTemplate::new(204))
-            .expect(1)
-            .mount(&api)
-            .await;
-
-        let client = build_client(&token_path, &accounts.uri(), &api.uri()).await;
-        client.previous().await.expect("previous");
-    }
-
-    #[tokio::test]
-    async fn previous_404_maps_to_no_active_session() {
-        let (_dir, token_path, accounts, api) = setup_with_device("kitchen-id", "Radiobox").await;
-
-        Mock::given(method("POST"))
-            .and(path("/v1/me/player/previous"))
-            .respond_with(ResponseTemplate::new(404))
-            .mount(&api)
-            .await;
-
-        let client = build_client(&token_path, &accounts.uri(), &api.uri()).await;
-        let err = client.previous().await.expect_err("should fail");
-        assert!(matches!(err, SpotifyError::NoActiveSession));
-    }
-
-    #[tokio::test]
-    async fn restart_track_puts_seek_to_position_zero() {
-        let (_dir, token_path, accounts, api) = setup_with_device("kitchen-id", "Radiobox").await;
-
-        Mock::given(method("PUT"))
-            .and(path("/v1/me/player/seek"))
-            .and(query_param("position_ms", "0"))
-            .and(query_param("device_id", "kitchen-id"))
-            .respond_with(ResponseTemplate::new(204))
-            .expect(1)
-            .mount(&api)
-            .await;
-
-        let client = build_client(&token_path, &accounts.uri(), &api.uri()).await;
-        client.restart_track().await.expect("restart_track");
-    }
-
-    #[tokio::test]
-    async fn restart_track_404_maps_to_no_active_session() {
-        let (_dir, token_path, accounts, api) = setup_with_device("kitchen-id", "Radiobox").await;
-
-        Mock::given(method("PUT"))
-            .and(path("/v1/me/player/seek"))
-            .respond_with(ResponseTemplate::new(404))
-            .mount(&api)
-            .await;
-
-        let client = build_client(&token_path, &accounts.uri(), &api.uri()).await;
-        let err = client.restart_track().await.expect_err("should fail");
-        assert!(matches!(err, SpotifyError::NoActiveSession));
-    }
-}
+#[path = "playback_tests.rs"]
+mod tests;
 
 #[cfg(test)]
 #[path = "playback_routing_order_tests.rs"]

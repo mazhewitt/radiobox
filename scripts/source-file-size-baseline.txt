@@ -25,7 +25,6 @@
 1152	crates/radiobox-orchestrator/src/skills/maths/parser.rs
 928	crates/radiobox-orchestrator/src/skills/maths/skill.rs
 917	crates/radiobox-orchestrator/src/skills/timer.rs
-1091	crates/radiobox-orchestrator/src/spotify/playback.rs
 1230	crates/radiobox-orchestrator/src/spotify/search.rs
 1343	crates/radiobox-orchestrator/src/timer/service.rs
 892	crates/radiobox-orchestrator/src/wake_phrase.rs

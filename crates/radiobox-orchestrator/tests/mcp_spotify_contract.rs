@@ -245,6 +245,55 @@ async fn play_spotify_play_call_5xx_returns_502_spotify_play_failed() {
     assert_eq!(body["error"]["kind"], "spotify_play_failed");
 }
 
+// spec: spotify-playback/a-refused-play-that-never-starts-is-a-failure
+#[tokio::test]
+async fn play_spotify_play_403_with_no_playback_returns_502_spotify_play_failed() {
+    // Pi, 2026-11-23: the play call answered 403 "Restriction violated",
+    // librespot never reported `playing`, and the turn claimed success.
+    let dir = TempDir::new().unwrap();
+    let accounts = MockServer::start().await;
+    let api = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/v1/search"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "tracks": {"items": [
+                {"uri": "spotify:track:GAM", "name": "Generals And Majors"}
+            ]}
+        })))
+        .mount(&api)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/v1/me/player/devices"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"devices": [
+            {"id": "kitchen-id", "name": "Radiobox", "is_active": false, "type": "Speaker"}
+        ]})))
+        .mount(&api)
+        .await;
+    Mock::given(method("PUT"))
+        .and(path("/v1/me/player"))
+        .respond_with(ResponseTemplate::new(204))
+        .mount(&api)
+        .await;
+    Mock::given(method("PUT"))
+        .and(path("/v1/me/player/play"))
+        .respond_with(ResponseTemplate::new(403).set_body_string(
+            r#"{"error":{"status":403,"message":"Player command failed: Restriction violated","reason":"UNKNOWN"}}"#,
+        ))
+        .mount(&api)
+        .await;
+    let base = spawn_with_spotify(&dir, &accounts, api.uri()).await;
+    let (status, body) = json_post(
+        &base,
+        "/mcp/tools/play_spotify",
+        json!({ "track": "generals and majors", "artist": "xtc", "heard_text": "play generals and majors by xtc on spotify" }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_GATEWAY, "body: {body}");
+    assert_eq!(body["ok"], false);
+    assert_eq!(body["tool"], "play_spotify");
+    assert_eq!(body["error"]["kind"], "spotify_play_failed");
+}
+
 /// Like `spawn_with_spotify` but with a resolver URL and the `ServerState`
 /// handed back, so a test can set `current_provider` and seed now-playing.
 async fn spawn_with_spotify_and_state(

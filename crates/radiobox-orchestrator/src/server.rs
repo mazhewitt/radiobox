@@ -529,10 +529,14 @@ impl ServerState {
         // `SpotifySkill` maps the degraded state to the "not authorised"
         // spoken error.
         let spotify_client = Arc::new(
-            SpotifyClient::from_token_file(config.spotify_token_path.clone()).with_endpoints(
-                config.subsystems.spotify_accounts_base.clone(),
-                config.subsystems.spotify_api_base.clone(),
-            ),
+            SpotifyClient::from_token_file(config.spotify_token_path.clone())
+                .with_endpoints(
+                    config.subsystems.spotify_accounts_base.clone(),
+                    config.subsystems.spotify_api_base.clone(),
+                )
+                .with_play_confirm_timeout(Duration::from_millis(
+                    config.autoresume_confirm_timeout_ms,
+                )),
         );
         // The restart-completion stamp shares the sentinel's bind-mounted
         // trigger directory (fixed filename, mirrored in the host oneshot

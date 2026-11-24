@@ -155,12 +155,24 @@ pub(super) async fn map_spotify_error_ctx(
             )
             .await
         }
-        SpotifyError::PlayFailed { .. } | SpotifyError::Rejected { .. } => {
+        SpotifyError::PlayFailed { .. } => {
             speak_silent_failure(
                 ctx,
                 SkillFailureKind::SpotifyPlayFailed,
                 diagnostic,
                 SPOTIFY_UNREACHABLE,
+            )
+            .await
+        }
+        SpotifyError::Rejected { .. } => {
+            // Spotify answered and said no (a 4xx, or a 403 "Restriction
+            // violated" after which nothing started): it was reachable, so
+            // the unreachable wording would be untrue.
+            speak_silent_failure(
+                ctx,
+                SkillFailureKind::SpotifyPlayFailed,
+                diagnostic,
+                SPOTIFY_PLAY_REFUSED,
             )
             .await
         }
@@ -206,6 +218,9 @@ pub(super) async fn speak_silent_failure_text(
 pub(super) const SPOTIFY_NOT_AUTHORISED: &str = "Sorry, Spotify isn't authorised right now.";
 pub(crate) const SPOTIFY_SPEAKER_OFFLINE: &str = "The kitchen speaker isn't online for Spotify.";
 pub(super) const SPOTIFY_UNREACHABLE: &str = "Sorry, Spotify isn't reachable right now.";
+/// A request Spotify answered and refused. True whatever the cause, which the
+/// 2026-11-23 single-track refusals left unexplained.
+pub(super) const SPOTIFY_PLAY_REFUSED: &str = "Sorry, Spotify wouldn't play that.";
 pub(super) const SPOTIFY_PROMPT_FOR_TARGET: &str = "What would you like to play on Spotify?";
 /// F10 bare-play resume confirmation — deliberately generic (not
 /// track/context-specific) since music is the primary ack; this is a short
