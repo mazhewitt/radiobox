@@ -321,3 +321,92 @@ async fn stop_everything_cancels_all_timers_then_chime_then_playback() {
     assert_eq!(*piper_count.lock().unwrap(), 0, "canned WAV, not Piper");
     drop((ollama, resolver, satellite, tmp));
 }
+
+#[tokio::test]
+async fn set_a_10_minute_timer_regex_claims_records_one_timer_and_plays_timer_set_10_minutes() {
+    let _guard = env_guard();
+    let (piper, piper_count) = spawn_piper_ok().await;
+    let rig = rig(piper).await;
+    assert!(rig.state.timer_service.snapshot().is_empty(), "no timer running");
+
+    let before = chrono::Utc::now();
+    let (status, body) =
+        post_say_text(router(rig.state.clone()), "set a 10 minute timer").await;
+    let after = chrono::Utc::now();
+
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["tool"], json!("start_timer"), "{body}");
+    assert_eq!(body["result"]["duration_secs"], json!(600), "{body}");
+    let timers = rig.state.timer_service.snapshot();
+    assert_eq!(timers.len(), 1, "a single timer");
+    assert_eq!(timers[0].duration, Duration::from_secs(600));
+    assert!(timers[0].started_at >= before && timers[0].started_at <= after, "started_at = now");
+    assert_canned_only(&rig, &piper_count, "timer-set-10-minutes").await;
+}
+
+#[tokio::test]
+async fn set_a_10_minute_timer_falls_back_to_piper_when_the_wav_is_missing() {
+    let _guard = env_guard();
+    let (ollama, ollama_calls) = spawn_counting_ollama().await;
+    std::env::set_var("OLLAMA_BASE_URL", ollama.base_url.clone());
+    let canned = Arc::new(Mutex::new(Vec::<String>::new()));
+    let tracked = canned.clone();
+    let satellite = spawn_server(axum::Router::new().route(
+        "/play-canned/:id",
+        post(move |axum::extract::Path(id): axum::extract::Path<String>| {
+            let t = tracked.clone();
+            async move {
+                t.lock().unwrap().push(id);
+                StatusCode::NOT_FOUND
+            }
+        }),
+    ))
+    .await;
+    let (piper, piper_texts) = spawn_piper_capturing_text().await;
+    let tmp = tempfile::TempDir::new().expect("tempdir");
+    let mut cfg = config_with_tts_satellite(&piper.base_url, &satellite.base_url);
+    cfg.timer_state_path = tmp.path().join("timers.json");
+    let state = ServerState::new(cfg).expect("server state");
+
+    let (status, body) = post_say_text(router(state.clone()), "set a 10 minute timer").await;
+
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(state.timer_service.snapshot().len(), 1);
+    wait_until("piper fallback", || !piper_texts.lock().unwrap().is_empty()).await;
+    assert_eq!(canned.lock().unwrap().clone(), vec!["timer-set-10-minutes".to_string()]);
+    assert_eq!(piper_texts.lock().unwrap().clone(), vec!["Timer set for 10 minutes".to_string()]);
+    assert_eq!(ollama_calls.load(Ordering::SeqCst), 0, "no LLM call");
+    drop((ollama, satellite, piper, tmp));
+}
+
+#[tokio::test]
+async fn second_5_minute_timer_runs_alongside_the_first_and_plays_timer_set_5_minutes() {
+    let _guard = env_guard();
+    let (piper, piper_count) = spawn_piper_ok().await;
+    let rig = rig(piper).await;
+    // First timer: 600 s started 420 s ago, so 3 minutes left.
+    let first_started = chrono::Utc::now() - chrono::Duration::seconds(420);
+    rig.state.timer_service.set_at(Duration::from_secs(600), None, first_started);
+    let first = rig.state.timer_service.snapshot().pop().unwrap();
+
+    let before = chrono::Utc::now();
+    let (status, body) = post_say_text(router(rig.state.clone()), "set a 5 minute timer").await;
+    let after = chrono::Utc::now();
+
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["tool"], json!("start_timer"), "{body}");
+    let timers = rig.state.timer_service.snapshot();
+    assert_eq!(timers.len(), 2, "added, not replaced: {timers:?}");
+    let kept = timers.iter().find(|t| t.id == first.id).expect("first timer still held");
+    assert_eq!(kept.duration, first.duration, "first timer unaffected");
+    assert_eq!(kept.started_at, first.started_at, "first timer unaffected");
+    assert_eq!(kept.paused_at, None);
+    let second = timers.iter().find(|t| t.id != first.id).expect("second timer");
+    assert_eq!(second.duration, Duration::from_secs(300));
+    assert!(second.started_at >= before && second.started_at <= after);
+    // Both count down together: 1 s on, each has lost a second.
+    let later = after + chrono::Duration::seconds(1);
+    assert!(second.remaining(later).unwrap() < Duration::from_secs(300));
+    assert!(kept.remaining(later).unwrap() < kept.remaining(before).unwrap());
+    assert_canned_only(&rig, &piper_count, "timer-set-5-minutes").await;
+}
