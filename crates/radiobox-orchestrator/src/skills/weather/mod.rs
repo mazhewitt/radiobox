@@ -59,6 +59,8 @@ mod prose_prompt_per_horizon_tests;
 #[cfg(test)]
 mod tests_common;
 #[cfg(test)]
+mod weather_forecast_week_template_rain_shape_tests;
+#[cfg(test)]
 mod weather_interstitial_order_and_channel_tests;
 
 use dispatch::dispatch_weather;
