@@ -163,6 +163,46 @@ else
   bad "flash-48k should proceed for the proven serial unit; rc=$rc out=$out"
 fi
 
+# ── 7. flash-48k with no marker for the connected unit: non-zero, nothing ──
+#       written (identity untouched although the 48k bin carries a sidecar
+#       that a dry-run flash would copy in), and points at prove-recovery
+STATE="$TMP/state6"
+cat > "$ID16" <<'EOF'
+VERSION=2 0 6
+BLD_MSG=ua-io16-sqr
+BLD_REPO_HASH=4711e91ead2eaf956e1730a524ec8384e38569d3
+EOF
+id_before="$(cat "$ID16")"
+out="$(run flash-48k 2>&1)"; rc=$?
+if [[ $rc -ne 0 ]] && grep -q 'prove-recovery' <<<"$out" \
+   && ! grep -q 'would dfu-util' <<<"$out" \
+   && [[ "$(cat "$ID16")" == "$id_before" ]]; then
+  ok "flash-48k without a marker exits non-zero, writes no firmware (identity unchanged) and says run prove-recovery"
+else
+  bad "flash-48k without a marker must write nothing; rc=$rc identity=$(cat "$ID16") out=$out"
+fi
+
+# ── 8. missing Factory partition: prove-recovery exits non-zero, flashes ─────
+#       nothing (identity untouched although the restore bin carries a
+#       sidecar), records no green marker, and warns the backstop is missing
+STATE="$TMP/state7"
+cat > "$RESTORE_BIN.identity" <<'EOF'
+VERSION=1 1 1
+BLD_MSG=would-have-been-flashed
+BLD_REPO_HASH=1111111111111111111111111111111111111111
+EOF
+id_before="$(cat "$ID16")"
+out="$(XVF_DRYRUN_FACTORY_PRESENT=0 run prove-recovery 2>&1)"; rc=$?
+if [[ $rc -ne 0 ]] && grep -q 'RECOVERY BACKSTOP MISSING' <<<"$out" \
+   && ! grep -q 'would dfu-util' <<<"$out" \
+   && [[ "$(cat "$ID16")" == "$id_before" ]] \
+   && ! ls "$STATE"/recovery-*.green >/dev/null 2>&1; then
+  ok "missing Factory partition: prove-recovery non-zero, no firmware written, no marker, warns RECOVERY BACKSTOP MISSING"
+else
+  bad "missing Factory partition must block the proof without writing; rc=$rc identity=$(cat "$ID16") out=$out"
+fi
+rm -f "$RESTORE_BIN.identity"
+
 echo "----"
 echo "xvf_flash gate: $pass passed, $fail failed"
 [[ $fail -eq 0 ]]
