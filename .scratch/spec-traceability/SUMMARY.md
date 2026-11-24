@@ -81,10 +81,19 @@ failing on a stale assertion), `airplay/tests/` (43 tests) and one file
 under `scripts/tests/`. All have legs in `deploy/test-all.sh` now, and the
 workflow tells agents which directories a leg picks up.
 
-**Open question left with Maz.** Voice "pause" and "stop" on Spotify still
-send the pause without a device id, although `playback/spec.md` says "on the
-named Radiobox device". Aiming them changes what someone hears when the
-session has moved to a phone; the trade-off is on followup 28's ticket.
+**Decided by Maz on 2026-11-24.**
+
+- Voice "pause" and "stop" on Spotify keep acting on the account's active
+  session ("Keep it: stop the phone"). `playback/spec.md` now says so and
+  two tests assert that no device id is sent.
+- Followups 31 and 25 stay ticketed; nothing is changed for them now.
+- `skills/playback_control/mod.rs`: its inline tests moved to `tests.rs`,
+  so the size-baseline entry raised during run 3 is gone.
+- `main` was pushed; the Pi deploy stays with Maz.
+- The lane workspaces were removed; the run records are kept under
+  `~/radiobox-lanes`.
+- The six ready-for-agent defect tickets (24, 26, 27, 29, 30, 32) go through
+  the scratch loop.
 
 **Verification.** `make test-local` was green before every commit to `main`.
 The dev VM (`make deploy-vm`, `make test-vm` 10 of 10) was checked after each
