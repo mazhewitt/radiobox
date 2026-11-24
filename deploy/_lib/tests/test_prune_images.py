@@ -31,6 +31,11 @@ PRUNE_SCRIPT = REPO_ROOT / "deploy/ansible/roles/image_delivery/files/radiobox-p
 IMAGE_DELIVERY_HANDLERS = (
     REPO_ROOT / "deploy/ansible/roles/image_delivery/handlers/main.yml"
 )
+# The image prune lives in a role loaded after quadlet_install so it fires
+# after the restarts that actually run.
+IMAGE_PRUNE_HANDLERS = (
+    REPO_ROOT / "deploy/ansible/roles/service_lifecycle/handlers/main.yml"
+)
 
 
 def img(image_id: str, names: list[str] | None, created: int) -> dict:
@@ -173,20 +178,35 @@ class PruneWiringTests(unittest.TestCase):
         script = PRUNE_SCRIPT.read_text()
         self.assertIn("refused", script)
 
+    # spec: pi-deployment/superseded-builds-are-reclaimed
     def test_prune_runs_after_the_restart_handlers(self):
-        # Handler-file declaration order is the firing order at flush. The
-        # image prune must come after the restarts so the freshly-loaded image
-        # is already claimed by a running container and cannot be reaped.
-        handlers = IMAGE_DELIVERY_HANDLERS.read_text()
-        self.assertIn('listen: "prune podman images"', handlers)
-        # Compare handler *declarations*, not the notify references above them.
-        declaration = "- name: podman images — prune superseded radiobox builds"
-        self.assertIn(declaration, handlers)
-        self.assertLess(
-            handlers.index("- name: restart airplay"),
-            handlers.index(declaration),
-            "image prune must be declared after the restart handlers",
+        # The image prune must fire after every restart that actually runs, so
+        # the freshly loaded image is already claimed by a running container
+        # and cannot be reaped. A notify resolves to the LAST-loaded handler of
+        # that name (quadlet_install's copy), so compare against that one —
+        # image_delivery's own `restart <svc>` handlers never run.
+        prune = "podman images — prune superseded radiobox builds"
+        services = LoadFailureIsolationTests.services_in(
+            _handler_blocks(IMAGE_DELIVERY_HANDLERS.read_text())
         )
+        for playbook in PLAYBOOKS_WITH_IMAGE_DELIVERY:
+            handlers = _play_handlers(playbook)
+            names = [n for _, n, _ in handlers]
+            self.assertEqual(names.count(prune), 1, playbook.name)
+            prune_at = names.index(prune)
+            self.assertIn('listen: "prune podman images"', handlers[prune_at][2])
+            self.assertIn(
+                "podman images — log prune result", names[prune_at + 1:],
+                f"{playbook.name}: prune result must be logged after the prune",
+            )
+            for svc in services:
+                restart = f"restart {svc}"
+                effective = len(names) - 1 - names[::-1].index(restart)
+                self.assertLess(
+                    effective, prune_at,
+                    f"{playbook.name}: effective {restart!r} "
+                    f"({handlers[effective][0]}) fires after the image prune",
+                )
 
     def test_every_load_handler_notifies_the_image_prune(self):
         handlers = IMAGE_DELIVERY_HANDLERS.read_text()
@@ -242,12 +262,16 @@ class LoadFailureIsolationTests(unittest.TestCase):
     def setUp(self):
         self.text = IMAGE_DELIVERY_HANDLERS.read_text()
         self.blocks = _handler_blocks(self.text)
-        self.services = [
+        self.services = self.services_in(self.blocks)
+        self.assertEqual(len(self.services), 8)
+
+    @staticmethod
+    def services_in(blocks: dict[str, str]) -> list[str]:
+        return [
             n[len("load "):-len(" image")]
-            for n in self.blocks
+            for n in blocks
             if n.startswith("load ") and n.endswith(" image")
         ]
-        self.assertEqual(len(self.services), 8)
 
     # spec: pi-deployment/load-failure-preserves-rollback-tarballs
     def test_a_failed_load_cannot_end_other_services_handlers(self):
@@ -402,7 +426,7 @@ class PrunerRefreshTests(unittest.TestCase):
         for guard in ("when:", "tags:", "listen:", "notify:"):
             self.assertNotIn(guard, task)
         # The next prune executes the installed copy.
-        run = _handler_blocks(IMAGE_DELIVERY_HANDLERS.read_text())[
+        run = _handler_blocks(IMAGE_PRUNE_HANDLERS.read_text())[
             "podman images — prune superseded radiobox builds"
         ]
         self.assertIn("cmd: /usr/local/bin/radiobox-prune-images.sh", run)

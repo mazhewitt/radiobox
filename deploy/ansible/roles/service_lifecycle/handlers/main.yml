@@ -1,0 +1,37 @@
+---
+# --- Loaded-image prune ---
+# Fires after quadlet_install's `restart <service>` handlers: handlers sharing
+# a listen topic fire in play handler-list order, and this role loads after
+# quadlet_install (update.yml, bootstrap.yml), so the freshly loaded image is
+# already claimed by a restarted container. The load-failure stop in
+# image_delivery fires first and ends the host before any restart or prune.
+#
+# The image_delivery tarball handlers bound
+# /var/cache/radiobox/images/; nothing bounded the podman image store those
+# tarballs are loaded into, so every deploy added ~1.9GB to
+# /var/lib/containers/storage permanently. Found on the Pi 2026-07-31 at 332
+# images / 34.8GB with the root filesystem 94% full, which had also made
+# journald vacuum every archived journal (SystemKeepFree outranks
+# MaxRetentionSec) and cut on-box log retention from a month to hours.
+#
+# Keeps `radiobox_image_cache_keep` builds per radiobox repository, matching
+# the tarball retention. `podman rmi` refuses in-use images, so a running
+# service's image is safe regardless of age.
+
+- name: podman images — prune superseded radiobox builds
+  ansible.builtin.command:
+    cmd: /usr/local/bin/radiobox-prune-images.sh
+  environment:
+    RADIOBOX_IMAGE_KEEP: "{{ radiobox_image_cache_keep | int }}"
+  register: _image_prune
+  changed_when: "'removed 0 superseded' not in _image_prune.stdout"
+  # The script exits 0 even when individual `podman rmi` calls are refused
+  # (that refusal is the in-use protection). It reports refusals separately so
+  # "nothing to do" and "everything I tried failed" are not the same line.
+  listen: "prune podman images"
+
+- name: podman images — log prune result
+  ansible.builtin.debug:
+    msg: "{{ _image_prune.stdout_lines | default([]) }}"
+  listen: "prune podman images"
+

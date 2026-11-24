@@ -452,37 +452,14 @@
 
 # --- Loaded-image prune ---
 #
-# Declared last => fires last. The tarball handlers above bound
-# /var/cache/radiobox/images/; nothing bounded the podman image store those
-# tarballs are loaded into, so every deploy added ~1.9GB to
-# /var/lib/containers/storage permanently. Found on the Pi 2026-07-31 at 332
-# images / 34.8GB with the root filesystem 94% full, which had also made
-# journald vacuum every archived journal (SystemKeepFree outranks
-# MaxRetentionSec) and cut on-box log retention from a month to hours.
-#
-# Keeps `radiobox_image_cache_keep` builds per radiobox repository, matching
-# the tarball retention. `podman rmi` refuses in-use images, so a running
-# service's image is safe regardless of age.
+# The `podman images — prune superseded radiobox builds` handler that also
+# listens on "prune podman images" lives in service_lifecycle/handlers/main.yml,
+# a role loaded after quadlet_install, so it fires after the restarts that
+# actually run (a notify resolves to quadlet_install's `restart <service>`,
+# not this role's copies). Only the load-failure stop below stays here.
 
-- name: podman images — prune superseded radiobox builds
-  ansible.builtin.command:
-    cmd: /usr/local/bin/radiobox-prune-images.sh
-  environment:
-    RADIOBOX_IMAGE_KEEP: "{{ radiobox_image_cache_keep | int }}"
-  register: _image_prune
-  changed_when: "'removed 0 superseded' not in _image_prune.stdout"
-  # The script exits 0 even when individual `podman rmi` calls are refused
-  # (that refusal is the in-use protection). It reports refusals separately so
-  # "nothing to do" and "everything I tried failed" are not the same line.
-  listen: "prune podman images"
-
-- name: podman images — log prune result
-  ansible.builtin.debug:
-    msg: "{{ _image_prune.stdout_lines | default([]) }}"
-  listen: "prune podman images"
-
-# Declared last in this role => fires after every tarball prune and the podman
-# image prune, but before quadlet_install's ungated `restart <service>`
+# Declared last in this role => fires after every tarball prune, but before
+# quadlet_install's ungated `restart <service>`
 # handlers (later in the play's handler list). Restores the deploy failure the
 # load handlers no longer raise themselves, and that failure is what keeps a
 # restart off an Image= tag that was never loaded (Pull=never quadlets) — do

@@ -23,6 +23,9 @@ GROUP_VARS = REPO_ROOT / "deploy/ansible/inventory/group_vars/all.yml"
 ROLE_DIR = REPO_ROOT / "deploy/ansible/roles/image_delivery"
 HANDLERS = ROLE_DIR / "handlers/main.yml"
 PRUNE_SCRIPT = ROLE_DIR / "files/radiobox-prune-images.sh"
+# The image prune runs from a role loaded after quadlet_install, so it fires
+# after the restarts that actually run.
+IMAGE_PRUNE_HANDLERS = REPO_ROOT / "deploy/ansible/roles/service_lifecycle/handlers/main.yml"
 
 SERVICES = [
     "chromium", "resolver", "orchestrator", "piper",
@@ -120,7 +123,8 @@ class RetentionBoundIsConfigurableTests(unittest.TestCase):
                 self.assertIn(f'loop: "{{{{ _{service}_remove }}}}"', delete[0])
 
         # AND: the same value bounds the loaded image store.
-        prune = [b for b in blocks if 'listen: "prune podman images"' in b and "radiobox-prune-images.sh" in b]
+        prune_blocks = handler_blocks(IMAGE_PRUNE_HANDLERS.read_text())
+        prune = [b for b in prune_blocks if 'listen: "prune podman images"' in b and "radiobox-prune-images.sh" in b]
         self.assertEqual(len(prune), 1)
         self.assertIn(f'RADIOBOX_IMAGE_KEEP: "{{{{ {KEEP_EXPR} }}}}"', prune[0])
         images = [
@@ -136,7 +140,7 @@ class RetentionBoundIsConfigurableTests(unittest.TestCase):
                 line for line in block.split("\n")[1:] if not line.lstrip().startswith("#")
             )
 
-        readers = [b for b in blocks if "radiobox_image_cache_keep" in code(b)]
+        readers = [b for b in blocks + prune_blocks if "radiobox_image_cache_keep" in code(b)]
         self.assertEqual(len(readers), len(SERVICES) + 1)
         for path in ROLE_DIR.rglob("*"):
             if path.is_file() and path != HANDLERS and path.suffix in (".yml", ".j2", ".sh"):

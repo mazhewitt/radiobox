@@ -146,7 +146,6 @@ pi-deployment/resolver-reaches-the-sidecar-across-the-netns
 pi-deployment/resolver-runs-in-pipewire-mode-when-enabled
 pi-deployment/session-survives-a-container-restart
 pi-deployment/session-survives-an-image-update
-pi-deployment/superseded-builds-are-reclaimed
 pi-deployment/test-pi-connection-succeeds-without-sudo
 pi-deployment/verification-fails-when-host-contention-reappears
 pi-deployment/verification-passes-when-the-container-is-the-sole-owner
