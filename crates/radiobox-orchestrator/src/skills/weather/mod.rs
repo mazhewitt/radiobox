@@ -46,6 +46,8 @@ mod payload;
 mod prompts;
 #[cfg(test)]
 mod tests_common;
+#[cfg(test)]
+mod weather_interstitial_order_and_channel_tests;
 
 use dispatch::dispatch_weather;
 use prompts::WEATHER_SCOPED_SYSTEM_PROMPT;
