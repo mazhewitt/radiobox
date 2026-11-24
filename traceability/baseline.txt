@@ -240,7 +240,6 @@ speech-understanding/no-tool-matches-the-utterance
 speech-understanding/podcast-name-matches-existing-mapping
 speech-understanding/set-timer-phrase-reaches-gemma-and-produces-a-tool-call
 speech-understanding/text-mode-warm-latency
-speech-understanding/text-utterance-drives-the-same-pipeline-over-say
 speech-understanding/the-episode-selector-is-extracted-verbatim-and-stripped-of-filler
 speech-understanding/word-form-duration-is-converted-by-gemma
 speech-understanding/wrong-tool-from-gemma-surfaces-as-a-wrong-action-not-a-deterministic-miss

@@ -431,6 +431,16 @@ fn print_play_result(result: &serde_json::Value) {
         result.get("title").and_then(serde_json::Value::as_str),
     ) {
         println!("Resolved via {}: {}", pretty_tier(tier), title);
+    } else if let Some(state) = result.get("state").and_then(serde_json::Value::as_str) {
+        // No tier (e.g. live radio): still say what is playing.
+        let what = result
+            .get("title")
+            .and_then(serde_json::Value::as_str)
+            .or_else(|| result.get("station_id").and_then(serde_json::Value::as_str));
+        match what {
+            Some(what) => println!("{}: {}", capitalise(state), what),
+            None => println!("{}", capitalise(state)),
+        }
     }
 
     if let Some(stream_url) = result.get("stream_url").and_then(serde_json::Value::as_str) {
@@ -465,6 +475,14 @@ fn print_voice_result(tool: &str, result: &serde_json::Value) {
             }
         }
         _ => print_play_result(result),
+    }
+}
+
+fn capitalise(word: &str) -> String {
+    let mut chars = word.chars();
+    match chars.next() {
+        Some(first) => first.to_uppercase().chain(chars).collect(),
+        None => String::new(),
     }
 }
 

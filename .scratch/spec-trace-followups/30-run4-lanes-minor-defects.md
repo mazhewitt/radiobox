@@ -1,6 +1,6 @@
 # Four minor defects found while writing the missing tests (lanes run 4)
 
-Status: units 1, 2, 3 landed 2026-11-24; remaining: unit 4 — ready-for-agent (was: units 1, 2 landed 2026-11-24; remaining: units 3, 4 — ready-for-agent (was: unit 1 landed 2026-11-24; remaining: units 2, 3, 4 — ready-for-agent (was: ready-for-agent (2026-11-24 — four independent units, each specified and offline-verifiable; do one per iteration))))
+Status: done (implemented 2026-11-24) — was: units 1, 2, 3 landed 2026-11-24; remaining: unit 4 — ready-for-agent (was: units 1, 2 landed 2026-11-24; remaining: units 3, 4 — ready-for-agent (was: unit 1 landed 2026-11-24; remaining: units 2, 3, 4 — ready-for-agent (was: ready-for-agent (2026-11-24 — four independent units, each specified and offline-verifiable; do one per iteration))))
 Priority: low
 Reported: 2026-11-24
 Reporter: claude (test-gap lanes run 4, workflow run `wf_0c948834-d7e`; evidence per scenario in `.scratch/spec-traceability/SET-ASIDE.tsv`)
@@ -148,3 +148,13 @@ Unit 3 is done. When the orchestrator can't be reached, the satellite's /health 
 - Traceability: tag on test, apply, promote --method mutation, scan --update-baseline; SET-ASIDE.tsv row deleted.
 - Mutations (3, all red). Gate: make test-local exit 0.
 - Deferred: reaches the Pi only after a wakeword-image deploy (human step). Unit 4 remains.
+
+### 2026-11-24 (scratch-loop, opus-implementer + adversarial-critic)
+
+Unit 4 is done and `make test-local` passes (EXIT=0). `radiobox say "play Radio 4"` and `radiobox listen <wav>` now both print `Playing: Radio 4` after the `Heard:` line. Before, they printed only `Heard: ...` for a live-radio play.
+
+- Fix (`crates/radiobox-orchestrator/src/main.rs`, `print_play_result`): when the result has no string `tier`, print the capitalised state and the title, falling back to `station_id`. With a tier, "Resolved via" and "Stream:" print as before; `level3_cli` still passes.
+- Test: `crates/radiobox-orchestrator/tests/speech_understanding_cli_text_utterance_same_pipeline.rs::say_and_listen_print_heard_text_and_the_live_radio_result_alike`. It runs the real `radiobox` binary for `say` and `listen` against the real router, a wiremock resolver serving `contract("play/live-radio")`, a tonic ASR stub and an Ollama stub. It failed on the old code.
+- Mutations (2, all red): drop the new print; print only when a string tier is present.
+- `dry_run` is off, not on, because dry-run never calls the resolver. `heard_text` differs by path (audio lowercases), so each stdout is checked against its own response's `heard_text`, ignoring case.
+- Traceability: apply, promote --method mutation, scan --update-baseline; SET-ASIDE.tsv line removed; scan --gate passes. `make test-all` not run.
