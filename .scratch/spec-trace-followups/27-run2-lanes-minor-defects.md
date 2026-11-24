@@ -1,6 +1,6 @@
 # Three minor defects found while writing the missing tests (lanes run 2)
 
-Status: ready-for-agent — units 1, 2 landed 2026-11-24; remaining: unit 3 — was: ready-for-agent (2026-11-23 — three independent units, each specified and offline-verifiable; do one per iteration)
+Status: done (implemented 2026-11-24) — was: ready-for-agent — units 1, 2 landed 2026-11-24; remaining: unit 3 — was: ready-for-agent (2026-11-23 — three independent units, each specified and offline-verifiable; do one per iteration)
 Priority: low
 Reported: 2026-11-23
 Reporter: claude (test-gap lanes run 2, workflow run `wf_f42de7ee-56b`; evidence per scenario in `.scratch/spec-traceability/SET-ASIDE.tsv`)
@@ -98,3 +98,13 @@ Gate: make test-local exit 0. No contract change, no openspec/specs edits. Defer
 Unit 2 done. Gluetun and chromium use register-then-assert like the resolver; Probe M's fail_msg names the missing or wrong /etc/containers/systemd/<unit>.container and the quadlet_install role; Probe N says the unit is not Quadlet generator output. Critic finding fixed: the three service asserts run before Probe M, so their fail_msgs now branch on LoadState == 'not-found' (names the source path, the quadlet_install role and its template, says re-run the deploy) versus service-side advice (journalctl -u, podman logs). Pass/fail conditions unchanged.
 
 Tests: deploy/_lib/tests/test_network_isolation_verify_script_checks_source_and_generated_unit_presence.py (ServiceSideDiagnosticsTests asserts the not-found branch for gluetun/chromium/resolver). Mutation: 4 mutants, all killed. Ledger row, baseline line dropped, SET-ASIDE row removed, TEST-GAPS regenerated. Gate: make test-local exit 0; spec_trace scan --gate clean. No playbook run. Unit 3 remains.
+
+### 2026-11-24 (scratch-loop, opus-implementer + adversarial-critic) — unit 3 landed
+
+Unit 3 of ticket 27 is done. Deploy verification's Loki check now only counts orchestrator log lines from the host being verified. The query in the task "Log shipping: a recent log line from this host is queryable in Loki (when enabled)" is now `{unit="radiobox-orchestrator.service",host="{{ ansible_nodename }}"}`. It used to match the orchestrator unit on any host.
+
+I used the `ansible_nodename` fact because it is the host's `uname` name, which is the name the journal records and Alloy turns into the `host` label. I did not use the inventory name; nothing in the role shows the inventory name equals the Pi's journal hostname.
+
+Test: deploy/_lib/tests/test_log_aggregation_deploy_verification_delivery_host_scoped.py::DeliveryQueryScopedToSourceHost::test_query_matches_orchestrator_unit_on_this_hosts_journal_hostname. It reads the task's `cmd` from the YAML, so a comment cannot satisfy it. It failed before the fix and passes after. Mutation: 1 mutation inside the diff (matcher removed, swapped to inventory_hostname, or moved to a comment), all red.
+
+Traceability: scenario log-aggregation/deploy-verification-confirms-end-to-end-delivery linked (apply), promoted (mutation), dropped from baseline.txt and SET-ASIDE.tsv; TEST-GAPS.md regenerated (126 set aside). Gate: make test-local exit 0. Nothing deferred; no playbook run.

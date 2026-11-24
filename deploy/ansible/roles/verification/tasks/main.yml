@@ -972,7 +972,7 @@
   ansible.builtin.command:
     cmd: >-
       curl -sG "{{ loki_endpoint }}/loki/api/v1/query_range"
-      --data-urlencode 'query={unit="radiobox-orchestrator.service"}'
+      --data-urlencode 'query={unit="radiobox-orchestrator.service",host="{{ ansible_nodename }}"}'
       --data-urlencode "start={{ ((_log_shipping_now_epoch.stdout | int) - 600) * 1000000000 }}"
       --data-urlencode "end={{ (_log_shipping_now_epoch.stdout | int) * 1000000000 }}"
       --data-urlencode "limit=1"

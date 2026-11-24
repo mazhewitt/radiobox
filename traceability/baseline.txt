@@ -83,7 +83,6 @@ live-radio/tier-3-fallback-assumption-is-explicit
 live-radio/uk-rights-regression-that-the-probe-misses-still-surfaces-loudly
 live-radio/unknown-station-name
 log-aggregation/central-store-temporarily-unreachable
-log-aggregation/deploy-verification-confirms-end-to-end-delivery
 log-aggregation/logs-are-retained-independently-of-source-host-storage
 log-aggregation/logs-older-than-the-retention-window-are-dropped
 log-aggregation/logs-survive-a-source-host-reboot
