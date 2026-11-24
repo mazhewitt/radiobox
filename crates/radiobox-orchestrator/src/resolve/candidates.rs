@@ -34,7 +34,7 @@ pub async fn fetch_candidates(
         .json(&serde_json::json!({ "name": name }))
         .send()
         .await
-        .map_err(|e| ResolverError::ResolverUnreachable(e.to_string()))?;
+        .map_err(ResolverError::transport)?;
 
     let status = resp.status();
     let body = resp.text().await.unwrap_or_default();
@@ -102,7 +102,7 @@ pub async fn resolve_chosen(
         .json(&chosen_body(candidate, episode_pid))
         .send()
         .await
-        .map_err(|e| ResolverError::ResolverUnreachable(e.to_string()))?;
+        .map_err(ResolverError::transport)?;
 
     let status = resp.status();
     let body = resp.text().await.unwrap_or_default();
@@ -157,7 +157,7 @@ pub async fn play_chosen(
         .json(&chosen_body(candidate, episode_pid))
         .send()
         .await
-        .map_err(|e| ResolverError::ResolverUnreachable(e.to_string()))?;
+        .map_err(ResolverError::transport)?;
 
     let status = resp.status();
     let body = resp.text().await.unwrap_or_default();

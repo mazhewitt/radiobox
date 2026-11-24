@@ -59,7 +59,7 @@ pub async fn get_effective_zone(cfg: &Config) -> Result<Option<Zone>, ResolverEr
     let resp = resolver_request(&client, reqwest::Method::GET, &url)
         .send()
         .await
-        .map_err(|e| ResolverError::ResolverUnreachable(e.to_string()))?;
+        .map_err(ResolverError::transport)?;
 
     let status = resp.status();
     let body = resp.text().await.unwrap_or_default();
@@ -97,7 +97,7 @@ pub async fn set_zone(cfg: &Config, zone: Zone) -> Result<SetZoneOutcome, Resolv
         .json(&serde_json::json!({ "zone": zone.as_str() }))
         .send()
         .await
-        .map_err(|e| ResolverError::ResolverUnreachable(e.to_string()))?;
+        .map_err(ResolverError::transport)?;
 
     let status = resp.status();
     let body = resp.text().await.unwrap_or_default();

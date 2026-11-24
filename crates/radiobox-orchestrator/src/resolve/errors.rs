@@ -31,6 +31,15 @@ impl fmt::Display for ResolverError {
 
 impl std::error::Error for ResolverError {}
 
+impl ResolverError {
+    /// A transport failure talking to the resolver. reqwest's error text
+    /// names the request URL; it is stripped so no resolver path leaks into
+    /// an MCP envelope.
+    pub fn transport(e: reqwest::Error) -> Self {
+        ResolverError::ResolverUnreachable(e.without_url().to_string())
+    }
+}
+
 /// Resolver error body as returned by /resolve and /play endpoints.
 #[derive(Debug, Deserialize)]
 struct ResolverErrorBody {

@@ -94,7 +94,7 @@ pub async fn seek(
         .json(&body)
         .send()
         .await
-        .map_err(|e| ResolverError::ResolverUnreachable(e.to_string()))?;
+        .map_err(ResolverError::transport)?;
 
     let status = resp.status();
     let payload = resp.text().await.unwrap_or_default();
@@ -210,7 +210,7 @@ pub async fn seek_relative(
         .json(&body)
         .send()
         .await
-        .map_err(|e| ResolverError::ResolverUnreachable(e.to_string()))?;
+        .map_err(ResolverError::transport)?;
 
     let status = resp.status();
     let payload = resp.text().await.unwrap_or_default();
@@ -315,7 +315,7 @@ pub async fn schedule(
     let resp = resolver_request(&client, reqwest::Method::GET, &url)
         .send()
         .await
-        .map_err(|e| ResolverError::ResolverUnreachable(e.to_string()))?;
+        .map_err(ResolverError::transport)?;
 
     let status = resp.status();
     let body = resp.text().await.unwrap_or_default();

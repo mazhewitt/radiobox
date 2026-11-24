@@ -50,7 +50,7 @@ pub async fn play(
         .json(&body)
         .send()
         .await
-        .map_err(|e| ResolverError::ResolverUnreachable(e.to_string()))?;
+        .map_err(ResolverError::transport)?;
 
     let status = resp.status();
     let body = resp.text().await.unwrap_or_default();

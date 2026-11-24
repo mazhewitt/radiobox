@@ -28,7 +28,7 @@ async fn post_volume_host_with_body(
         .json(&body)
         .send()
         .await
-        .map_err(|e| ResolverError::ResolverUnreachable(e.to_string()))?;
+        .map_err(ResolverError::transport)?;
 
     let status = resp.status();
     let text = resp.text().await.unwrap_or_default();

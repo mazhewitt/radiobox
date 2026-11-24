@@ -1,6 +1,6 @@
 # Five minor defects found while writing the missing tests (lanes run 1)
 
-Status: ready-for-agent (units 1-3 landed 2026-11-24; remaining: units 4-5 — was: ready-for-agent (units 1-2 landed 2026-11-24; remaining: units 3-5 — was: ready-for-agent (2026-11-23 — five independent units, each specified and offline-verifiable; do one per iteration))
+Status: ready-for-agent (units 1-4 landed 2026-11-24; remaining: unit 5 — was: ready-for-agent (units 1-3 landed 2026-11-24; remaining: units 4-5 — was: ready-for-agent (units 1-2 landed 2026-11-24; remaining: units 3-5 — was: ready-for-agent (2026-11-23 — five independent units, each specified and offline-verifiable; do one per iteration))
 Priority: low
 Reported: 2026-11-23
 Reporter: claude (test-gap lanes run 1, workflow run `wf_ac7b5470-5d5`; evidence per scenario in `.scratch/spec-traceability/SET-ASIDE.tsv`)
@@ -93,3 +93,11 @@ that fails when a `/play/chosen` stub is not built from a contract. Tests only.
 - Tests (`crates/radiobox-orchestrator/tests/playback_now_playing_spotify.rs`): `voice_now_playing_with_spotify_204_speaks_nothing_is_playing`, `voice_now_playing_with_spotify_itemless_200_speaks_nothing_is_playing`. Red before the fix (Piper got "Playback is idle"). Mutation: 2 mutations inside the diff, all red. No direct `reply_text` assertion; coverage rests on one variable feeding both.
 - Traceability: tagged, apply + promote --method mutation, baseline updated, SET-ASIDE row removed.
 - Gate: `make test-local` exit 0. Nothing deployed. Deferred: units 4-5.
+
+### 2026-11-24 (scratch-loop, opus-implementer + adversarial-critic) — Unit 4 landed
+
+- Fix: added `ResolverError::transport(e: reqwest::Error)` in `resolve/errors.rs` (builds `ResolverUnreachable(e.without_url().to_string())`); all 18 reqwest send-error mappings in `resolve/` (candidates, episodes incl. retry path, play, playback, state, zone, schedule, host_volume, volume) use it. `vm_client` build-error mappings left alone (no URL). Error kind, 503 status and envelope shape unchanged. No contracts or specs touched.
+- Test: `crates/radiobox-orchestrator/tests/mcp_contract_list_episodes.rs::list_episodes_with_resolver_down_503_message_names_no_resolve_path` (targets http://127.0.0.1:1; a dropped wiremock server is pooled and still answers). Red before the fix.
+- Mutation: 1 mutation inside the diff (helper reverted to `e.to_string()`), all red.
+- Traceability: tagged, apply + promote --method mutation; baseline updated; SET-ASIDE row removed.
+- Gate: `make test-local` exit 0. Deferred: unit 5.

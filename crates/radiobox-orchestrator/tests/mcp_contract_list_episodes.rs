@@ -185,3 +185,34 @@ async fn everything_heard_is_an_empty_list_not_an_error() {
     assert_eq!(body["result"]["episodes"], json!([]));
     drop(resolver);
 }
+
+/// A dead resolver is a 503 `resolver_unreachable` whose envelope never
+/// carries the resolver URL — reqwest's transport-error text names it.
+// spec: content-resolution-service/resolve-does-not-appear-in-the-orchestrator-s-mcp-envelope
+#[tokio::test]
+async fn list_episodes_with_resolver_down_503_message_names_no_resolve_path() {
+    let _guard = lock_env();
+    let mut env = EnvGuard::default();
+    env.set("RADIOBOX_ON_DEMAND_RANKING", "1");
+
+    // Port 1 refuses connections (wiremock pools dropped servers, so a
+    // dropped MockServer may still answer).
+    let dead_uri = "http://127.0.0.1:1".to_string();
+
+    let orchestrator = spawn_orchestrator_with_dry_run(dead_uri, false).await;
+    let (status, body) = json_post(
+        &orchestrator.base_url,
+        "/mcp/tools/list_episodes",
+        json!({
+            "name": "more or less",
+            "heard_text": "what other more or less episodes are there",
+        }),
+    )
+    .await;
+
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "body: {body}");
+    assert_eq!(body["error"]["kind"], "resolver_unreachable");
+    let text = body.to_string();
+    assert!(!text.contains("/resolve"), "envelope references /resolve: {text}");
+    assert!(!text.contains("http://"), "envelope carries a URL: {text}");
+}

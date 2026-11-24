@@ -128,12 +128,9 @@ pub async fn programme_episodes_with_limit(
                 episode.listing_retry = true,
                 "episode listing timed out; retrying once to join the resolver's in-flight parse"
             );
-            request
-                .send()
-                .await
-                .map_err(|e| ResolverError::ResolverUnreachable(e.to_string()))?
+            request.send().await.map_err(ResolverError::transport)?
         }
-        Err(e) => return Err(ResolverError::ResolverUnreachable(e.to_string())),
+        Err(e) => return Err(ResolverError::transport(e)),
     };
 
     let status = resp.status();

@@ -31,7 +31,7 @@ pub async fn pause(cfg: &Config) -> Result<PlaybackEnvelope, ResolverError> {
     let resp = resolver_request(&client, reqwest::Method::POST, &url)
         .send()
         .await
-        .map_err(|e| ResolverError::ResolverUnreachable(e.to_string()))?;
+        .map_err(ResolverError::transport)?;
 
     let status = resp.status();
     let body = resp.text().await.unwrap_or_default();
@@ -59,7 +59,7 @@ pub async fn unpause(cfg: &Config) -> Result<Value, ResolverError> {
     let resp = resolver_request(&client, reqwest::Method::POST, &url)
         .send()
         .await
-        .map_err(|e| ResolverError::ResolverUnreachable(e.to_string()))?;
+        .map_err(ResolverError::transport)?;
 
     let status = resp.status();
     let body = resp.text().await.unwrap_or_default();
@@ -98,7 +98,7 @@ pub async fn stop(cfg: &Config) -> Result<PlaybackEnvelope, ResolverError> {
     let resp = resolver_request(&client, reqwest::Method::POST, &url)
         .send()
         .await
-        .map_err(|e| ResolverError::ResolverUnreachable(e.to_string()))?;
+        .map_err(ResolverError::transport)?;
 
     let status = resp.status();
     let body = resp.text().await.unwrap_or_default();

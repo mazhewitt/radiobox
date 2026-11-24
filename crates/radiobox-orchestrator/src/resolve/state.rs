@@ -21,7 +21,7 @@ pub async fn playback_state(cfg: &Config) -> Result<Value, ResolverError> {
     let resp = resolver_request(&client, reqwest::Method::GET, &url)
         .send()
         .await
-        .map_err(|e| ResolverError::ResolverUnreachable(e.to_string()))?;
+        .map_err(ResolverError::transport)?;
 
     let status = resp.status();
     let body = resp.text().await.unwrap_or_default();

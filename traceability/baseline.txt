@@ -46,7 +46,6 @@ content-resolution-service/mpv-that-never-starts-playing-is-killed
 content-resolution-service/pi-uses-ao-alsa-for-real-audio-output
 content-resolution-service/post-pause-and-post-stop-drive-the-running-mpv
 content-resolution-service/post-play-for-a-bbc-sounds-exclusive-uses-the-in-process-cookie-jar
-content-resolution-service/resolve-does-not-appear-in-the-orchestrator-s-mcp-envelope
 content-resolution-service/resolver-health-reports-the-cumulative-tier-readiness
 content-resolution-service/spec-text-reflects-the-slice-7-fulfilment
 content-resolution-service/the-orchestrator-s-stubs-replay-the-resolver-s-own-bodies

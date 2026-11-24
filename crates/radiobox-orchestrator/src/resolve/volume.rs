@@ -24,7 +24,7 @@ pub async fn duck(cfg: &Config, delta_db: u32) -> Result<Value, ResolverError> {
         .json(&serde_json::json!({ "delta_db": delta_db }))
         .send()
         .await
-        .map_err(|e| ResolverError::ResolverUnreachable(e.to_string()))?;
+        .map_err(ResolverError::transport)?;
 
     let status = resp.status();
     let body = resp.text().await.unwrap_or_default();
@@ -47,7 +47,7 @@ pub async fn restore(cfg: &Config) -> Result<Value, ResolverError> {
     let resp = resolver_request(&client, reqwest::Method::POST, &url)
         .send()
         .await
-        .map_err(|e| ResolverError::ResolverUnreachable(e.to_string()))?;
+        .map_err(ResolverError::transport)?;
 
     let status = resp.status();
     let body = resp.text().await.unwrap_or_default();
