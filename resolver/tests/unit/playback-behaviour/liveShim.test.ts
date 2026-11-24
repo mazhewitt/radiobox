@@ -153,6 +153,7 @@ function setup(): void {
 // ── Rewind from live: the master → shim swap ─────────────────────────────────
 
 describe('rewind from live (relative_back_from_live on the master URL)', () => {
+  // spec: live-radio/removed-laptop-local-playback-target-is-rejected
   // spec: playback/seek-relative-1800-while-playing-bbc-live-at-live-edge-swaps-to-shim
   it('kills the master mpv and spawns the shim URL positioned position_s before its end (--start=-N), with no seek IPC', async () => {
     setup()
@@ -303,6 +304,7 @@ describe('rewind while already on the shim', () => {
 // ── Back to live: live_edge ───────────────────────────────────────────────────
 
 describe('back to live (live_edge)', () => {
+  // spec: playback/back-to-live-while-playing-bbc-live-swaps-from-shim-to-master-url
   // spec: playback/post-seek-with-mode-live-edge-swaps-shim-master-url
   it('from the shim: kills it and spawns the master URL, with no probe', async () => {
     setup()

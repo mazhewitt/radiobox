@@ -40,6 +40,7 @@ def unit_value(text: str, key: str) -> str:
 
 
 class ForceStopPathTriggerRestartTests(unittest.TestCase):
+    # spec: spotify-degraded-stop/degraded-stop-force-stops-the-speaker
     # spec: spotify-degraded-stop/orchestrator-signals-the-host-trigger-which-restarts-librespot
     def test_path_unit_fires_oneshot_which_restarts_librespot_and_consumes_sentinel(self):
         # The .path unit watches the orchestrator's sentinel and fires the oneshot.
