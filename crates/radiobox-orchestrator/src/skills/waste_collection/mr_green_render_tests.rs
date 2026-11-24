@@ -244,3 +244,53 @@ async fn next_any_yaml_exhausted_falls_through_to_mr_green() {
     assert!(prose.contains("Mr. Green"), "got: {prose}");
     assert!(!prose.contains("needs updating"), "got: {prose}");
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn next_any_names_mr_green_and_its_date_when_soonest() {
+    // No stream named; the soonest date across all streams is Mr.
+    // Green's (today, ahead of Kehricht on Tue 2026-05-19). The reply
+    // names Mr. Green and the date.
+    let today = NaiveDate::from_ymd_opt(2026, 5, 18).unwrap();
+    let reg = registry_with_mr_green(FakeMrGreenClient::with_dates(vec![
+        NaiveDate::from_ymd_opt(2026, 5, 18).unwrap(),
+        NaiveDate::from_ymd_opt(2026, 6, 1).unwrap(),
+    ]));
+    let prose = render_for_intent(WasteIntent::NextAny, today, &reg);
+    assert_eq!(
+        prose, "The next collection is Mr. Green, on today, Monday.",
+        "got: {prose}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn next_any_all_municipal_exhausted_names_mr_green_date() {
+    // Today (2027-01-05) is past every municipal date in the 2026
+    // calendar; Mr. Green returns 2027-01-10. The reply names that
+    // date, not the YAML-exhausted message.
+    let today = NaiveDate::from_ymd_opt(2027, 1, 5).unwrap();
+    let reg = registry_with_mr_green(FakeMrGreenClient::with_dates(vec![
+        NaiveDate::from_ymd_opt(2027, 1, 10).unwrap(),
+    ]));
+    let prose = render_for_intent(WasteIntent::NextAny, today, &reg);
+    assert_eq!(
+        prose,
+        "The next collection is Mr. Green, on next Sunday, the 10th of January.",
+        "got: {prose}"
+    );
+    assert!(!prose.contains("needs updating"), "got: {prose}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn next_any_mr_green_failure_names_soonest_municipal_date_and_acks() {
+    // Mr. Green API fails; the 2026 YAML has future municipal dates.
+    // Soonest municipal on 2026-05-18 is Kehricht on Tue 2026-05-19.
+    let today = NaiveDate::from_ymd_opt(2026, 5, 18).unwrap();
+    let reg = registry_with_mr_green(FakeMrGreenClient::with_error(LoadError::Network));
+    let prose = render_for_intent(WasteIntent::NextAny, today, &reg);
+    let expected = format!(
+        "The next collection is {}, on tomorrow, Tuesday the 19th. \
+         I couldn't check Mr. Green just now.",
+        Stream::Kehricht.english()
+    );
+    assert_eq!(prose, expected, "got: {prose}");
+}
