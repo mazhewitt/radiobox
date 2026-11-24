@@ -212,6 +212,7 @@ async fn say_extend_timer_dispatches_added_wav() {
     );
 }
 
+// spec: voice-timers/fifth-timer-at-the-cap-is-refused
 #[tokio::test]
 async fn say_start_timer_at_cap_refuses_via_piper_and_keeps_all_four() {
     // multi-timer-core group 1: at the cap (4), `start_timer` refuses
@@ -227,7 +228,7 @@ async fn say_start_timer_at_cap_refuses_via_piper_and_keeps_all_four() {
     std::env::set_var("OLLAMA_BASE_URL", ollama.base_url.clone());
 
     let (sat, sat_calls) = spawn_canned_satellite().await;
-    let (piper, piper_count) = spawn_piper_ok().await;
+    let (piper, piper_texts) = spawn_piper_capturing_text().await;
     let state = ServerState::new(config_with_tts_satellite(&piper.base_url, &sat.base_url))
         .expect("server state");
     for _ in 0..4 {
@@ -235,6 +236,7 @@ async fn say_start_timer_at_cap_refuses_via_piper_and_keeps_all_four() {
             .timer_service
             .set(std::time::Duration::from_secs(60), None);
     }
+    let before = state.timer_service.snapshot();
     let app = router(state.clone());
     let (status, json) = post_say_text(app, "set a 10 minute timer").await;
 
@@ -247,15 +249,22 @@ async fn say_start_timer_at_cap_refuses_via_piper_and_keeps_all_four() {
         "the at-cap refusal has no canned WAV"
     );
     assert_eq!(
-        *piper_count.lock().unwrap(),
-        1,
-        "the at-cap refusal must be spoken via Piper"
+        *piper_texts.lock().unwrap(),
+        vec!["You already have four timers — cancel one first.".to_string()],
+        "the at-cap refusal naming the cap must be spoken via Piper"
     );
     assert_eq!(
         state.timer_service.snapshot().len(),
         4,
         "refusing at the cap must not evict any running timer"
     );
+    let after = state.timer_service.snapshot();
+    for (b, a) in before.iter().zip(after.iter()) {
+        assert_eq!(b.id, a.id, "running timers must be unaffected");
+        assert_eq!(b.duration, a.duration);
+        assert_eq!(b.started_at, a.started_at);
+        assert_eq!(b.paused_at, a.paused_at);
+    }
 }
 
 #[tokio::test]
@@ -838,4 +847,188 @@ async fn say_start_timer_while_coexisted_ring_rings_does_not_announce() {
         "a silenced ring must not announce over the start ack: {:?}",
         announced.lock().unwrap()
     );
+}
+
+// --- start_timer vs an active chime: full observable contract -------------
+
+/// Everything a start-timer-during-chime turn touches, counted: the
+/// satellite's ring/stop and canned-ack dispatch, and the resolver's
+/// duck/restore pair driven by the chime fire task.
+struct ChimeStartRig {
+    state: std::sync::Arc<ServerState>,
+    chime_starts: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+    chime_stops: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+    play_canned: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
+    ducks: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+    restores: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+    piper_count: std::sync::Arc<std::sync::Mutex<usize>>,
+    _servers: Vec<TestServer>,
+}
+
+async fn chime_start_rig() -> ChimeStartRig {
+    use axum::routing::post;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::{Arc, Mutex};
+
+    let ollama = spawn_ollama_returning_tool(
+        "start_timer",
+        json!({ "duration_secs": 600, "heard_text": "set a 10 minute timer" }),
+    )
+    .await;
+    std::env::set_var("OLLAMA_BASE_URL", ollama.base_url.clone());
+
+    let chime_starts = Arc::new(AtomicUsize::new(0));
+    let chime_stops = Arc::new(AtomicUsize::new(0));
+    let play_canned: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+    let notify = Arc::new(tokio::sync::Notify::new());
+    let (s, n1) = (chime_starts.clone(), notify.clone());
+    let (t, n2) = (chime_stops.clone(), notify.clone());
+    let played = play_canned.clone();
+    let satellite = axum::Router::new()
+        .route(
+            "/chime/start",
+            post(move || {
+                let (s, n) = (s.clone(), n1.clone());
+                async move {
+                    let stopped = n.notified();
+                    tokio::pin!(stopped);
+                    stopped.as_mut().enable();
+                    s.fetch_add(1, Ordering::SeqCst);
+                    let _ = tokio::time::timeout(std::time::Duration::from_secs(10), stopped).await;
+                    axum::Json(json!({ "completed": false, "interrupted": true, "played_ms": 1 }))
+                }
+            }),
+        )
+        .route(
+            "/chime/stop",
+            post(move || {
+                let (t, n) = (t.clone(), n2.clone());
+                async move {
+                    t.fetch_add(1, Ordering::SeqCst);
+                    n.notify_waiters();
+                    axum::Json(json!({ "stopped": true }))
+                }
+            }),
+        )
+        .route(
+            "/play-canned/:id",
+            post(
+                move |axum::extract::Path(id): axum::extract::Path<String>| {
+                    let played = played.clone();
+                    async move {
+                        played.lock().unwrap().push(id.clone());
+                        (
+                            StatusCode::ACCEPTED,
+                            axum::Json(json!({ "id": id, "dispatched": true })),
+                        )
+                    }
+                },
+            ),
+        );
+    let satellite = spawn_server(satellite).await;
+
+    // Resolver stub: only the duck/restore hits are evidence; the chime
+    // task ignores the response body (best-effort, logged on failure).
+    let ducks = Arc::new(AtomicUsize::new(0));
+    let restores = Arc::new(AtomicUsize::new(0));
+    let (d, r) = (ducks.clone(), restores.clone());
+    let resolver = axum::Router::new()
+        .route(
+            "/volume/duck",
+            post(move || {
+                let d = d.clone();
+                async move {
+                    d.fetch_add(1, Ordering::SeqCst);
+                    StatusCode::NO_CONTENT
+                }
+            }),
+        )
+        .route(
+            "/volume/restore",
+            post(move || {
+                let r = r.clone();
+                async move {
+                    r.fetch_add(1, Ordering::SeqCst);
+                    StatusCode::NO_CONTENT
+                }
+            }),
+        );
+    let resolver = spawn_server(resolver).await;
+
+    let (piper, piper_count) = spawn_piper_ok().await;
+    let mut cfg = config_with_tts_satellite(&piper.base_url, &satellite.base_url);
+    cfg.resolver_url = resolver.base_url.clone();
+    let state = ServerState::new(cfg).expect("server state");
+    ChimeStartRig {
+        state,
+        chime_starts,
+        chime_stops,
+        play_canned,
+        ducks,
+        restores,
+        piper_count,
+        _servers: vec![ollama, satellite, resolver, piper],
+    }
+}
+
+/// Asserts the normal start acknowledgement and a running 10-minute timer.
+fn assert_normal_ten_minute_start(rig: &ChimeStartRig, json: &Value) {
+    assert_eq!(json["tool"], Value::String("start_timer".into()));
+    assert_eq!(json["result"]["duration_secs"], json!(600));
+    assert_eq!(json["result"]["salvaged"], json!(false));
+    assert_eq!(
+        *rig.play_canned.lock().unwrap(),
+        vec!["timer-set-10-minutes".to_string()],
+        "the normal start ack (canned 'Timer set for 10 minutes') must play"
+    );
+    assert_eq!(*rig.piper_count.lock().unwrap(), 0, "no Piper fallback");
+    assert_eq!(json["result"]["tts"]["voice"], Value::String("canned".into()));
+    let timers = rig.state.timer_service.snapshot();
+    assert_eq!(timers.len(), 1, "exactly one new timer running");
+    assert_eq!(timers[0].duration, std::time::Duration::from_secs(600));
+    assert_eq!(
+        json["result"]["timer_id"],
+        Value::String(timers[0].id.to_string())
+    );
+}
+
+/// Chime ringing (radio ducked) + "set a 10 minute timer": the chime is
+/// silenced via `/chime/stop`, a 10-minute timer runs, the normal start
+/// ack plays, and the chime task's restore step un-ducks the radio.
+// spec: voice-timers/starting-a-timer-while-the-chime-rings-silences-it
+#[tokio::test]
+async fn say_start_timer_while_chime_rings_silences_arms_acks_and_restores() {
+    let _guard = env_guard();
+    let rig = chime_start_rig().await;
+    rig.state.chime.fire();
+    wait_for_count(&rig.chime_starts, 1).await;
+    assert!(rig.state.chime.is_active(), "chime must be ringing");
+    assert_eq!(rig.ducks.load(std::sync::atomic::Ordering::SeqCst), 1);
+    assert_eq!(rig.restores.load(std::sync::atomic::Ordering::SeqCst), 0);
+
+    let (status, json) = post_say_text(router(rig.state.clone()), "set a 10 minute timer").await;
+
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(rig.chime_stops.load(std::sync::atomic::Ordering::SeqCst), 1);
+    assert_eq!(json["result"]["silenced_chime"], json!(true));
+    assert_normal_ten_minute_start(&rig, &json);
+    wait_for_count(&rig.restores, 1).await;
+    assert_eq!(rig.ducks.load(std::sync::atomic::Ordering::SeqCst), 1);
+}
+
+/// No chime active + "set a 10 minute timer": no `/chime/stop`, and the
+/// timer starts with the normal acknowledgement.
+// spec: voice-timers/starting-a-timer-with-no-chime-active-is-unchanged
+#[tokio::test]
+async fn say_start_timer_without_chime_sends_no_stop_and_acks_normally() {
+    let _guard = env_guard();
+    let rig = chime_start_rig().await;
+    assert!(!rig.state.chime.is_active());
+
+    let (status, json) = post_say_text(router(rig.state.clone()), "set a 10 minute timer").await;
+
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(rig.chime_stops.load(std::sync::atomic::Ordering::SeqCst), 0);
+    assert_eq!(json["result"]["silenced_chime"], json!(false));
+    assert_normal_ten_minute_start(&rig, &json);
 }

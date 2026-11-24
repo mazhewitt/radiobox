@@ -36,19 +36,33 @@ mod clock;
 pub(crate) mod dispatch;
 mod format;
 #[cfg(test)]
+mod gemma_error_and_week_template_tests;
+#[cfg(test)]
 mod gemma_timeout_tests;
 #[cfg(test)]
+mod fetch_failure_warn_tests;
+#[cfg(test)]
+mod fetch_retry_masked_tests;
+#[cfg(test)]
 mod geocode_bias_tests;
+#[cfg(test)]
+mod geocode_canonical_name_prose_tests;
+#[cfg(test)]
+mod late_evening_fallthrough_prose_tests;
 #[cfg(test)]
 mod location_override_tests;
 mod outcome;
 mod payload;
 mod prompts;
 #[cfg(test)]
+mod prose_prompt_per_horizon_tests;
+#[cfg(test)]
 mod tests_common;
+#[cfg(test)]
+mod weather_interstitial_order_and_channel_tests;
 
 use dispatch::dispatch_weather;
-use prompts::WEATHER_SCOPED_SYSTEM_PROMPT;
+pub(crate) use prompts::WEATHER_SCOPED_SYSTEM_PROMPT;
 
 /// Weather is LLM-routed only — there is no closed-vocab regex path.
 ///

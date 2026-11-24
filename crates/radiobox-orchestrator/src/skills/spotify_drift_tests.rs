@@ -269,6 +269,114 @@ async fn missing_stamp_times_out_with_offline_error_and_no_play() {
     );
 }
 
+/// Spec (spotify-speaker-reclaim): "Reclaim does not restore the device
+/// within the timeout" — every clause in one test: the device is missing,
+/// the reclaim never completes (no stamp), the offline text is spoken
+/// verbatim (observed at a Piper double), and no transfer or play is issued.
+// spec: spotify-speaker-reclaim/reclaim-does-not-restore-the-device-within-the-timeout
+#[tokio::test]
+async fn reclaim_timeout_speaks_kitchen_speaker_offline_and_issues_no_play() {
+    let dir = TempDir::new().unwrap();
+    let accounts = MockServer::start().await;
+    let api = MockServer::start().await;
+    mount_track_search(&api).await;
+
+    let piper = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/speak"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "success": true, "duration_ms": 1234, "audio_out": "default",
+            "voice": "en_GB-northern_english_male-medium", "chars": 45,
+        })))
+        .mount(&piper)
+        .await;
+    let satellite = MockServer::start().await;
+    Mock::given(method("POST"))
+        .respond_with(ResponseTemplate::new(202))
+        .mount(&satellite)
+        .await;
+
+    Mock::given(method("GET"))
+        .and(path("/v1/me/player/devices"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(devices_body(false)))
+        .mount(&api)
+        .await;
+    Mock::given(method("PUT"))
+        .and(path("/v1/me/player"))
+        .respond_with(ResponseTemplate::new(204))
+        .expect(0)
+        .mount(&api)
+        .await;
+    Mock::given(method("PUT"))
+        .and(path("/v1/me/player/play"))
+        .respond_with(ResponseTemplate::new(204))
+        .expect(0)
+        .mount(&api)
+        .await;
+
+    let token_path = dir.path().join("spotify-token.json");
+    std::fs::write(
+        &token_path,
+        serde_json::to_string(&json!({
+            "refresh_token": "RT",
+            "client_id": "test_client_id",
+            "obtained_at": 0u64,
+            "scopes": "user-modify-playback-state",
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    Mock::given(method("POST"))
+        .and(path("/api/token"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "access_token": "AT",
+            "refresh_token": "RT",
+            "expires_in": 3600,
+            "token_type": "Bearer",
+        })))
+        .mount(&accounts)
+        .await;
+    let config = Config {
+        tts_url: piper.uri(),
+        tts_enabled: true,
+        tts_timeout_secs: 5,
+        satellite_url: satellite.uri(),
+        ..test_config(&dir)
+    };
+    let base = ServerState::new(config).expect("state");
+    let mut inner = Arc::try_unwrap(base).unwrap_or_else(|_| panic!("no other Arc references"));
+    inner.spotify_client = Arc::new(
+        SpotifyClient::from_token_file(token_path).with_endpoints(accounts.uri(), api.uri()),
+    );
+    let ctx = OrchestratorContext::new(Arc::new(inner));
+    // No host-restart simulation: the completion stamp is never written.
+
+    let failure = dispatch_play_spotify(&ctx, &play_track_command(), IntentVia::Llm)
+        .await
+        .expect_err("must fail when reclaim does not restore the device");
+    assert_eq!(failure.message, "spotify_device_not_found");
+    assert!(
+        dir.path().join("reclaim/reclaim.request").exists(),
+        "the missing device must trigger a reclaim first"
+    );
+
+    let spoken: Vec<String> = piper
+        .received_requests()
+        .await
+        .unwrap_or_default()
+        .iter()
+        .filter(|r| r.url.path() == "/speak")
+        .map(|r| {
+            let body: serde_json::Value = serde_json::from_slice(&r.body).unwrap();
+            body["text"].as_str().unwrap_or_default().to_string()
+        })
+        .collect();
+    assert_eq!(
+        spoken,
+        vec!["The kitchen speaker isn't online for Spotify.".to_string()]
+    );
+}
+
 /// Spec (spotify-connect-drift-recovery): "Listed-but-drifted device recovers
 /// within the turn" — device IS listed, transfer 500s, the orchestrator
 /// signals the restart-only force-stop trigger (not reclaim), waits for the

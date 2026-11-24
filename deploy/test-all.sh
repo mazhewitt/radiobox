@@ -186,6 +186,17 @@ run_local() {
     python3 -m unittest scripts.tests.test_pi_deployment_hue_rekey_runbook
   )
   (
+    # scripts/bake-canned.sh run end to end with podman stubbed: the [cues]
+    # section is skipped (no Piper call, committed cue WAVs kept, skip logged).
+    cd "$REPO_ROOT"
+    python3 -m unittest scripts.tests.test_wake_word_loop_bake_canned_skips_cues
+  )
+  (
+    # The vm-service-packaging stub spec sends readers to resolver-packaging.
+    cd "$REPO_ROOT"
+    python3 -m unittest scripts.tests.test_vm_service_packaging_superseded_redirect
+  )
+  (
     # NAS span archive: the exporter tick is run for real (curl stubbed), the
     # archive is queried with plain SQL and the alert rules are evaluated over
     # it. Needs duckdb + pyyaml, which the repo python lacks, hence uv.
@@ -284,6 +295,10 @@ run_local() {
     # precondition failures, e2e failures fail the run, live resolver opt-in,
     # podcast fixture skip (test-harness spec).
     bash scripts/tests/test_test_harness_stage_order_and_vm_stage.sh
+    # VM never lifecycle-managed, podcast fixture gates the VM stage,
+    # the clean-deployment make target chains deploy then this suite
+    # (test-harness spec).
+    bash scripts/tests/test_test_harness_vm_lifecycle_podcast_and_from_scratch.sh
   )
   (
     # Single-Quadlet-source tripwire: fails when any TRACKED *.container,

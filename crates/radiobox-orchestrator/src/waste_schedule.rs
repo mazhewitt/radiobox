@@ -169,6 +169,14 @@ pub fn load_for_year(year: i32) -> Option<WasteSchedule> {
         2026 => KUESNACHT_2026_YAML,
         _ => return None,
     };
+    Some(parse_embedded_schedule(yaml, year))
+}
+
+/// Parse one embedded YAML for `year`, panicking on a parse failure or
+/// a year mismatch. Split out of [`load_for_year`] so tests can feed it
+/// a malformed document; production only calls it via `load_for_year`.
+#[doc(hidden)]
+pub fn parse_embedded_schedule(yaml: &str, year: i32) -> WasteSchedule {
     // Per the spec: "Malformed YAML — the build or startup MUST fail
     // loud; a malformed schedule MUST NOT be silently treated as
     // empty." `expect` is right here — the YAML is `include_str!`'d, so
@@ -182,7 +190,7 @@ pub fn load_for_year(year: i32) -> Option<WasteSchedule> {
             schedule.year
         );
     }
-    Some(schedule)
+    schedule
 }
 
 /// Resolver failure: today is past the last date this schedule can

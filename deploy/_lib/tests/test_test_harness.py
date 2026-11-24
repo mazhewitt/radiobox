@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import re
 import unittest
 from pathlib import Path
 
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
+# Exactly the tag line scripts/spec_trace.py writes above a linked test.
+SPEC_TAG = re.compile(r"^\s*(//|#)\s*spec:\s*[a-z0-9-]+/[a-z0-9-]+\s*$")
 
 
 class DeployHarnessTests(unittest.TestCase):
@@ -34,6 +37,12 @@ class DeployHarnessTests(unittest.TestCase):
                 text = path.read_text()
             except (UnicodeDecodeError, OSError):
                 continue
+            # A spec-traceability tag names a scenario by its slug, and one
+            # test-harness scenario's slug contains the word. The tag is a
+            # pointer to the spec, not a use of the provider.
+            text = "\n".join(
+                line for line in text.splitlines() if not SPEC_TAG.match(line)
+            )
             if word in text.lower():
                 offenders.append(str(path.relative_to(REPO_ROOT)))
         self.assertEqual([], offenders)

@@ -7,7 +7,7 @@
 /// from `SHARED_FOOTER`, but NOT the bare-stop / bare-pause cross-skill
 /// rules — they're irrelevant when `weather_query` is the only tool on
 /// offer.
-pub(super) const WEATHER_SCOPED_SYSTEM_PROMPT: &str = "\
+pub(crate) const WEATHER_SCOPED_SYSTEM_PROMPT: &str = "\
 You are the weather intent parser for a household voice assistant. The user asked about the weather, temperature, forecast, or rain. Emit exactly one tool call to `weather_query`.
 
 - `weather_query` — pick `horizon='today'` for 'today', 'right now', 'this morning', or when no horizon is given. Pick `horizon='tomorrow'` for 'tomorrow'. Pick `horizon='this_week'` for 'this week', 'for the week', 'this weekend', or any multi-day phrasing.

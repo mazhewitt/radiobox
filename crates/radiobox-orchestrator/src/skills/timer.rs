@@ -31,7 +31,7 @@ use super::OrchestratorContext;
 /// only timer tools, so the cross-skill choice doesn't arise. Anchors
 /// for `start_timer`, `cancel_timer`, `extend_timer`, `query_timer` stay
 /// because they describe how to parse timer's own utterances.
-const TIMER_SCOPED_SYSTEM_PROMPT: &str = "\
+pub(crate) const TIMER_SCOPED_SYSTEM_PROMPT: &str = "\
 You are the timer intent parser for a household voice assistant. The user is asking about a kitchen-style countdown timer. Emit exactly one tool call from this set: `start_timer`, `cancel_timer`, `pause_timer`, `resume_timer`, `extend_timer`, `query_timer`.
 
 - `start_timer` — for 'set a timer', 'set a timer for N', 'start a N-minute timer'. Convert the duration phrase to TOTAL SECONDS in `duration_secs`.

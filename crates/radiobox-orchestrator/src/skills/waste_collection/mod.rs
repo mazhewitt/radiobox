@@ -24,6 +24,8 @@ use super::OrchestratorContext;
 mod date_phrase;
 pub(crate) mod dispatch;
 #[cfg(test)]
+mod family_phrase_answer_tests;
+#[cfg(test)]
 mod family_phrase_tests;
 mod format;
 mod intent;
@@ -37,6 +39,8 @@ mod render_tests;
 #[cfg(test)]
 mod tests_common;
 mod vocab;
+#[cfg(test)]
+mod waste_collection_reply_dates_tests;
 
 use dispatch::{dispatch_intent, dispatch_waste_resolved, render_unknown_stream, via_from_claim};
 use intent::parse_intent;

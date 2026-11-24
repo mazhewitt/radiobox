@@ -625,3 +625,183 @@ async fn whats_playing_from_whatsapp_sends_spoken_text_once_and_speaks_once() {
     assert_eq!(reacts.len(), 1, "got {reacts:?}");
     assert!(reacts[0].to_string().contains("\u{25b6}\u{fe0f}"), "got {reacts:?}");
 }
+
+async fn response_json(resp: axum::response::Response) -> Value {
+    let bytes = axum::body::to_bytes(resp.into_body(), 1_000_000)
+        .await
+        .unwrap();
+    serde_json::from_slice(&bytes).unwrap()
+}
+
+/// Stages of the spans one dispatch emitted, turn ids stripped.
+fn span_stages(spans: &[Value]) -> Vec<String> {
+    let mut stages: Vec<String> = spans
+        .iter()
+        .filter_map(|s| s["stage"].as_str().map(str::to_string))
+        .collect();
+    stages.sort();
+    stages
+}
+
+/// Live-wired state for the Radio 4 test: not dry-run, TTS on, the resolver's
+/// `/play` answered from the live-radio contract, canned acks recorded by a
+/// satellite stub.
+async fn live_radio_state(
+    bridge_url: String,
+) -> (
+    Arc<ServerState>,
+    wiremock::MockServer,
+    tokio::task::JoinHandle<()>,
+    Arc<StdMutex<Vec<String>>>,
+) {
+    use wiremock::matchers::{method, path};
+    let resolver = wiremock::MockServer::start().await;
+    wiremock::Mock::given(method("POST"))
+        .and(path("/play"))
+        .respond_with(
+            wiremock::ResponseTemplate::new(200)
+                .set_body_json(crate::resolve::contracts::contract("play/live-radio")),
+        )
+        .mount(&resolver)
+        .await;
+    let (sat_url, sat_task, canned_ids) = spawn_canned_satellite_stub().await;
+    let mut cfg = test_config(bridge_url, "allowed@g.us", 256);
+    cfg.dry_run = false;
+    cfg.tts_enabled = true;
+    cfg.resolver_url = resolver.uri();
+    cfg.satellite_url = sat_url;
+    let state = ServerState::new(cfg).expect("ServerState");
+    (state, resolver, sat_task, canned_ids)
+}
+
+/// Bodies of the `/play` requests the resolver stand-in received.
+async fn resolver_play_bodies(resolver: &wiremock::MockServer) -> Vec<Value> {
+    resolver
+        .received_requests()
+        .await
+        .unwrap_or_default()
+        .iter()
+        .filter(|r| r.url.path() == "/play")
+        .map(|r| serde_json::from_slice(&r.body).expect("play body json"))
+        .collect()
+}
+
+/// "play radio 4" from the allowlisted group runs through the skill router
+/// exactly as `/say` does: the same tool runs (play_live_radio asks the
+/// resolver for bbc_radio_fourfm and live Radio 4 lands in BBC playback
+/// memory), the kitchen speaks the same confirmation (the canned
+/// `playing_radio_4` ack reaches the satellite, `orch.tts.confirm` ends ok),
+/// the same span stages fire, and the originating message gets ▶️.
+// spec: whatsapp-control/allowlisted-group-message-dispatches-via-the-existing-skill-router
+#[tokio::test]
+async fn allowlisted_play_radio_4_routes_like_say_and_speaks_the_ack() {
+    let (bridge_url, _task, calls) = spawn_bridge_stub().await;
+    let (state, resolver, _sat_task, canned_ids) = live_radio_state(bridge_url).await;
+    assert!(state.playback.last_bbc().await.is_none());
+
+    radiobox_common::span::test_capture_start();
+    let resp = call_handler(state.clone(), payload("allowed@g.us", "M1", "play radio 4")).await;
+    assert_eq!(resp.status(), axum::http::StatusCode::OK);
+    let wa_spans = take_spans_until_recv(POLL_BUDGET).await;
+
+    // The resolved tool ran: play_live_radio for bbc_radio_fourfm.
+    assert_eq!(
+        resolver_play_bodies(&resolver).await,
+        vec![serde_json::json!({ "kind": "live_radio", "name": "bbc_radio_fourfm" })]
+    );
+    let last = state.playback.last_bbc().await.expect("a BBC play was recorded");
+    assert_eq!(last.station_or_title, "bbc_radio_fourfm");
+    assert!(matches!(last.kind, crate::server::BbcContentKind::Live), "got {last:?}");
+    // Kitchen side-effect: the canned Radio 4 ack was played by the satellite,
+    // inside one successful orch.tts.confirm.
+    assert_eq!(*canned_ids.lock().unwrap(), vec!["playing_radio_4".to_string()]);
+    let confirms: Vec<&Value> = wa_spans
+        .iter()
+        .filter(|s| s["stage"].as_str() == Some("orch.tts.confirm"))
+        .collect();
+    assert_eq!(confirms.len(), 1, "got {wa_spans:?}");
+    assert_eq!(confirms[0]["ok"], serde_json::json!(true), "got {confirms:?}");
+    wait_for_count(&calls.react, 1, POLL_BUDGET).await;
+    assert_eq!(
+        calls.react.lock().unwrap()[0]["emoji"].as_str(),
+        Some("\u{25b6}\u{fe0f}")
+    );
+
+    // The same utterance through /say on a fresh state: same resolver call,
+    // same canned ack, same span stages.
+    let (bridge_url2, _task2, _calls2) = spawn_bridge_stub().await;
+    let (say_state, say_resolver, _say_sat_task, say_canned_ids) =
+        live_radio_state(bridge_url2).await;
+    let app = crate::http::router(say_state.clone());
+    use tower::ServiceExt;
+    radiobox_common::span::test_capture_start();
+    let req = axum::http::Request::builder()
+        .method("POST")
+        .uri("/say")
+        .header("content-type", "application/json")
+        .body(axum::body::Body::from(r#"{"text":"play radio 4"}"#))
+        .unwrap();
+    let say_resp = app.oneshot(req).await.unwrap();
+    assert!(say_resp.status().is_success(), "/say status {}", say_resp.status());
+    let say_spans = take_spans_until_recv(POLL_BUDGET).await;
+    assert_eq!(
+        resolver_play_bodies(&say_resolver).await,
+        resolver_play_bodies(&resolver).await
+    );
+    let say_last = say_state.playback.last_bbc().await.expect("/say BBC play");
+    assert_eq!(say_last.station_or_title, last.station_or_title);
+    assert_eq!(*say_canned_ids.lock().unwrap(), *canned_ids.lock().unwrap());
+    assert_eq!(span_stages(&say_spans), span_stages(&wa_spans));
+}
+
+/// The dedup LRU lives in the process: a "restarted" orchestrator (a fresh
+/// ServerState) dispatches a message_id the previous one already saw.
+// spec: whatsapp-control/lru-is-in-memory-only
+#[tokio::test]
+async fn restarted_orchestrator_dispatches_a_previously_seen_message_id() {
+    let (bridge_url, _task, calls) = spawn_bridge_stub().await;
+    let before = make_test_state(bridge_url.clone(), "allowed@g.us", 256).await;
+    call_handler(before.clone(), payload("allowed@g.us", "M1", "stop")).await;
+    wait_for_count(&calls.react, 1, POLL_BUDGET).await;
+    // Same process: dup.
+    let dup = call_handler(before, payload("allowed@g.us", "M1", "stop")).await;
+    assert_eq!(response_json(dup).await["reason"].as_str(), Some("dedup_hit"));
+
+    let after = make_test_state(bridge_url, "allowed@g.us", 256).await;
+    let resp = call_handler(after, payload("allowed@g.us", "M1", "stop")).await;
+    assert_eq!(response_json(resp).await["accepted"], serde_json::json!(true));
+    wait_for_count(&calls.react, 2, POLL_BUDGET).await;
+    assert_eq!(calls.react.lock().unwrap()[1]["message_id"].as_str(), Some("M1"));
+}
+
+/// `/health` reports the receipt time of the last webhook, dispatched or dropped.
+// spec: whatsapp-control/health-updates-inbound-last-seen-at-after-a-webhook
+#[tokio::test]
+async fn health_reports_inbound_last_seen_at_of_the_last_webhook() {
+    use tower::ServiceExt;
+    let (bridge_url, _task, _calls) = spawn_bridge_stub().await;
+    let state = make_test_state(bridge_url, "allowed@g.us", 256).await;
+    let health = || async {
+        let req = axum::http::Request::builder()
+            .uri("/health")
+            .body(axum::body::Body::empty())
+            .unwrap();
+        let resp = crate::http::router(state.clone()).oneshot(req).await.unwrap();
+        response_json(resp).await
+    };
+    assert_eq!(health().await["whatsapp"]["inbound_last_seen_at"], Value::Null);
+
+    for (chat, id) in [("other@g.us", "D1"), ("allowed@g.us", "M1")] {
+        let t0 = chrono::Utc::now();
+        call_handler(state.clone(), payload(chat, id, "stop")).await;
+        let t1 = chrono::Utc::now();
+        let recorded = state.inbound_last_seen_at.read().await.clone().expect("stamped");
+        let body = health().await;
+        let seen = body["whatsapp"]["inbound_last_seen_at"]
+            .as_str()
+            .unwrap_or_else(|| panic!("no inbound_last_seen_at in {body}"));
+        assert_eq!(seen, recorded);
+        let at = chrono::DateTime::parse_from_rfc3339(seen).expect("rfc3339");
+        assert!(at >= t0 - chrono::Duration::seconds(1) && at <= t1 + chrono::Duration::seconds(1), "{seen} not in [{t0}, {t1}]");
+    }
+}

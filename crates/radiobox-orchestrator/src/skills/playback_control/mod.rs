@@ -66,6 +66,8 @@ mod tests_common;
 mod volume;
 #[cfg(test)]
 mod volume_set_voice_tests;
+#[cfg(test)]
+mod volume_set_out_of_range_voice_refusal_tests;
 
 /// A playback regex entry. Static entries provide a fixed `PlaybackAction`;
 /// dynamic entries (like `SeekRelative`) compute the action from regex

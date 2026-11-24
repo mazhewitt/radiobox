@@ -59,6 +59,7 @@ def _serve(cfg) -> str:
         time.sleep(0.02)
 
 
+# spec: voice-timers/chime-fires-while-radio-is-playing
 # spec: audio-duck-on-wake/chime-fires-while-live-radio-is-playing
 # spec: audio-duck-on-wake/chime-fires-while-content-plays-in-the-living-room
 def test_chime_start_plays_the_wav_on_the_kitchen_chime_sink_at_full_volume(chime_dir, monkeypatch):

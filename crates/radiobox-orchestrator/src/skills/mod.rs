@@ -151,6 +151,10 @@ mod spotify_playback_aggregator_latest_episode_tests;
 mod spotify_playback_bare_play_and_episode_selector_tests;
 #[cfg(test)]
 mod spotify_search_fallback_tests;
+#[cfg(test)]
+mod provider_named_resume_spotify_play_records_last_spotify_tests;
+#[cfg(test)]
+mod speech_understanding_aggregator_per_skill_assembly_tests;
 
 /// Where to fan out the result of an inbound text command back to the
 /// originating channel. Today only WhatsApp inbound (`POST /whatsapp/inbound`)
