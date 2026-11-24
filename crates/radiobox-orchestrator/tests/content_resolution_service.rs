@@ -112,12 +112,14 @@ fn production_scan_reads_past_early_cfg_test_items() {
         );
     }
     // A trailing `mod tests { ... }` block is still left out.
-    let path = Path::new(SRC).join("skills/playback_control/mod.rs");
+    // (playback_memory.rs: playback_control's own block moved to a sibling
+    // file on 2026-11-24.)
+    let path = Path::new(SRC).join("playback_memory.rs");
     let src = std::fs::read_to_string(&path).expect("read source");
     let tests_at = src
         .lines()
         .position(|l| l.trim() == "mod tests {")
-        .expect("playback_control has a tests block")
+        .expect("playback_memory.rs has an inline tests block")
         + 1;
     let scanned = production_lines(&path);
     assert!(

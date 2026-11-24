@@ -24,7 +24,6 @@
 1097	crates/radiobox-orchestrator/src/skills/control_lights/hue.rs
 1152	crates/radiobox-orchestrator/src/skills/maths/parser.rs
 928	crates/radiobox-orchestrator/src/skills/maths/skill.rs
-1009	crates/radiobox-orchestrator/src/skills/playback_control/mod.rs
 917	crates/radiobox-orchestrator/src/skills/timer.rs
 1091	crates/radiobox-orchestrator/src/spotify/playback.rs
 1230	crates/radiobox-orchestrator/src/spotify/search.rs
