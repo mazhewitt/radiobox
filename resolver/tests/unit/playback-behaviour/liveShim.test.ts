@@ -203,6 +203,7 @@ describe('rewind from live (relative_back_from_live on the master URL)', () => {
     expect(fakeMpv.latest().arg('--start')).toBe('-1')
   })
 
+  // spec: live-radio/rewind-works-while-the-egress-is-not-uk-eligible
   it('carries a WW session onto a ?feed=ww shim URL', async () => {
     setup()
     shimDuration(5400)
@@ -490,6 +491,7 @@ describe('automatic shim → live swap (duration - time-pos under the 45 s thres
     expect(fakeMpv.latest().url).toBe(SHIM_URL)
   })
 
+  // spec: live-radio/rewind-works-while-the-egress-is-not-uk-eligible
   it('a WW shim probes and swaps onto the WW master', async () => {
     setup()
     shimDuration(5400)
@@ -676,6 +678,7 @@ describe('EOF on the shim near its edge (the retry after a failed auto-swap)', (
     expect(getState()).toMatchObject({ state: 'playing', stationId: STATION })
   })
 
+  // spec: live-radio/rewind-works-while-the-egress-is-not-uk-eligible
   it('a WW shim retries onto the WW master', async () => {
     setup()
     shimDuration(5400)
