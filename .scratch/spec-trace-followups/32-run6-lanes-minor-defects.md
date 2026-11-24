@@ -1,6 +1,6 @@
 # Three minor defects found while writing the missing tests (lanes run 6)
 
-Status: ready-for-agent (2026-11-24 — three independent units, each specified and offline-verifiable; do one per iteration)
+Status: ready-for-human (escalated 2026-11-24, scratch-loop: two attempts failed) — was: ready-for-agent (2026-11-24 — three independent units, each specified and offline-verifiable; do one per iteration)
 Priority: low
 Reported: 2026-11-24
 Reporter: claude (test-gap lanes run 6, workflow run `wf_e7439b0a-27d`; evidence per scenario in `.scratch/spec-traceability/SET-ASIDE.tsv`)
@@ -101,3 +101,14 @@ to the library (stop() fires the finished callback), driving
 
 ## Comments
 
+### 2026-11-24 — scratch-loop escalation (Unit 1, two attempts failed)
+
+Implementer returned pushback: two things in Unit 1 contradict each other. The spec scenarios call for a 503 when VPN or the browser is down, but the recorded decision says to keep the 2026-08-08 fallback where a blocked exit degrades to Tier 1, and the orchestrator cannot do both on /resolve/candidates. Either choice needs a human decision:
+
+(a) Gate Tier 3 only inside `searchAudio`. Skip the browser search, with a `skip_reason` on the span, and still return the Tier 1 candidates with a 200. Response shape and contracts stay the same and degraded mode is kept. However, the route would not return the spec'd 503, so the two vm-service-health scenarios would only be partly proven on this route.
+
+(b) Gate the whole route and return the 503. This needs an orchestrator change so `resolve_programme` falls back to Tier 1 or podcast-only results on `vpn_unavailable` or `browser_unavailable`. It also needs a new `errors/browser_unavailable` contract case added on the resolver side first. That is more than this unit's scope.
+
+Recommendation: (a), plus a spec clarification that the ranked candidate search degrades to Tier 1 rather than refusing.
+
+No working-tree changes were present to revert (`jj diff --stat` was empty).
