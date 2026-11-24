@@ -40,6 +40,8 @@ mod gemma_timeout_tests;
 #[cfg(test)]
 mod fetch_failure_warn_tests;
 #[cfg(test)]
+mod fetch_retry_masked_tests;
+#[cfg(test)]
 mod geocode_bias_tests;
 #[cfg(test)]
 mod geocode_canonical_name_prose_tests;
