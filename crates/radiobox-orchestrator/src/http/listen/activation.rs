@@ -37,11 +37,37 @@ pub(super) fn outcome_for_listen(
                 | "unsupported_ingredient"
                 | "evaluation_failed",
             ) => crate::activations::Outcome::Refused,
+            _ if service_failure(result).is_some() => crate::activations::Outcome::Error,
             _ => crate::activations::Outcome::Success,
         }
     } else {
         crate::activations::Outcome::Error
     }
+}
+
+/// A skill whose backing service failed still speaks a template, but the
+/// turn did not serve what was asked for. Returns the failure `state`
+/// when `result` is one: weather's `fetch_failed` (open-meteo), or
+/// `geocode_failed` carrying an `error` (geocoder outage). A
+/// `geocode_failed` without `error` is an unknown place name, not a
+/// service failure, and stays a success.
+fn service_failure(result: &serde_json::Value) -> Option<&str> {
+    match result.get("state").and_then(|v| v.as_str()) {
+        Some(state @ "fetch_failed") => Some(state),
+        Some(state @ "geocode_failed") if result.get("error").is_some() => Some(state),
+        _ => None,
+    }
+}
+
+/// The activation record's `error` for a 200-OK skill turn that failed
+/// underneath: `<state>: <cause>` (e.g. `fetch_failed: ...`) for a
+/// [`service_failure`], `None` otherwise.
+pub(super) fn error_for_listen(result: &serde_json::Value) -> Option<String> {
+    let state = service_failure(result)?;
+    Some(match result.get("error").and_then(|v| v.as_str()) {
+        Some(cause) if !cause.is_empty() => format!("{state}: {cause}"),
+        _ => state.to_string(),
+    })
 }
 
 /// Build and submit an activation event. Fire-and-forget. No-op when the

@@ -306,7 +306,6 @@ waste-collection-schedule/current-year-yaml-missing
 waste-collection-schedule/mr-green-outbound-path-bypasses-gluetun
 weather-forecast/is-it-going-to-rain-tomorrow-routes-to-weather-query-tomorrow
 weather-forecast/is-it-raining-in-lugano-tomorrow-routes-to-weather-query-tomorrow-location-lugano
-weather-forecast/open-meteo-5xx-is-treated-as-fetch-failure
 weather-forecast/open-meteo-timeout-is-hard-capped-at-3-seconds-per-attempt
 weather-forecast/weather-here-does-not-populate-location
 weather-forecast/what-s-the-forecast-for-the-week-routes-to-weather-query-this-week

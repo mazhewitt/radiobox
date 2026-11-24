@@ -31,13 +31,17 @@ mod ingest;
 mod turn_decision;
 
 #[cfg(test)]
+mod activation_outcome_tests;
+#[cfg(test)]
 mod follow_up_signal_tests;
 #[cfg(test)]
 mod suppress_no_route_tests;
 #[cfg(test)]
 mod turn_decision_tests;
 
-use self::activation::{intent_via_for_skill, outcome_for_listen, record_listen_activation};
+use self::activation::{
+    error_for_listen, intent_via_for_skill, outcome_for_listen, record_listen_activation,
+};
 use self::asr::{try_asr_fast_path, AsrOutcome};
 use self::endings::{end_listen, validation_failure};
 use self::follow_up::{resolve_follow_up, FollowUpFlow};
@@ -687,6 +691,7 @@ pub(super) async fn post_listen(
                 if let Some(mark) = ending.mark {
                     state.conversation.mark_turn_outcome(turn_epoch, mark).await;
                 }
+                let activation_error = error_for_listen(&result_value);
                 let response = ok(outcome.tool.as_deref(), result_value).into_response();
                 recv_span.end(true);
                 record_listen_activation(
@@ -700,7 +705,7 @@ pub(super) async fn post_listen(
                     Some(outcome.activation_args),
                     ending.activation,
                     started_at,
-                    None,
+                    activation_error,
                     route_path,
                     picker_pick,
                     picker_invalid_response,

@@ -72,7 +72,13 @@ pub(in crate::skills) async fn dispatch_weather(
                 if ctx.channel == Channel::Voice {
                     let _ = dispatch_confirmation(&ctx.state, &prose).await;
                 }
-                return Ok(geocode_failed_outcome(via, requested_horizon, name, &prose));
+                return Ok(geocode_failed_outcome(
+                    via,
+                    requested_horizon,
+                    name,
+                    &prose,
+                    None,
+                ));
             }
             Err(GeocodeError::Http(e)) => {
                 let err_chain = format!("{e:#}");
@@ -85,7 +91,13 @@ pub(in crate::skills) async fn dispatch_weather(
                 if ctx.channel == Channel::Voice {
                     let _ = dispatch_confirmation(&ctx.state, &prose).await;
                 }
-                return Ok(geocode_failed_outcome(via, requested_horizon, name, &prose));
+                return Ok(geocode_failed_outcome(
+                    via,
+                    requested_horizon,
+                    name,
+                    &prose,
+                    Some(&err_chain),
+                ));
             }
         }
     } else {

@@ -1,6 +1,6 @@
 # Four minor defects found while writing the missing tests (lanes run 4)
 
-Status: ready-for-agent (2026-11-24 — four independent units, each specified and offline-verifiable; do one per iteration)
+Status: unit 1 landed 2026-11-24; remaining: units 2, 3, 4 — ready-for-agent (was: ready-for-agent (2026-11-24 — four independent units, each specified and offline-verifiable; do one per iteration))
 Priority: low
 Reported: 2026-11-24
 Reporter: claude (test-gap lanes run 4, workflow run `wf_0c948834-d7e`; evidence per scenario in `.scratch/spec-traceability/SET-ASIDE.tsv`)
@@ -115,3 +115,14 @@ binaries run against it (`crates/radiobox-orchestrator/tests/`).
 
 ## Comments
 
+### 2026-11-24 (scratch-loop, opus-implementer + adversarial-critic)
+
+Unit 1 is done, and the retry finding about the geocoder outage is fixed too.
+
+- When open-meteo answers HTTP 500, the persisted activation record now has outcome "error" and `error` "fetch_failed: <cause>". The error template is still spoken through Piper; Gemma is not asked for prose.
+- Geocoder outage had the same gap. dispatch.rs passes the HTTP error chain to `geocode_failed_outcome` (new `http_error: Option<&str>` argument), which puts it in `result.error`. activation.rs has one helper, `service_failure` (fetch_failed, or geocode_failed carrying an `error`), used by `outcome_for_listen` and `error_for_listen`.
+- "No such place" stays a success on purpose (answered turn, no `error` key, JSON unchanged). `gemma_error` left alone: spec.md:215 requires state "ok" for the templated fallback.
+- Tests: tests/http_listen_weather_activation_buffer.rs::weather_open_meteo_500_speaks_template_and_records_fetch_failed_error (replaces the old "success" test; tagged, ledger row verified/mutation, removed from baseline.txt and SET-ASIDE.tsv) and ::weather_geocoder_503_records_error_outcome_naming_geocode_failed (red before, green after); unit tests in src/http/listen/activation_outcome_tests.rs: geocode_not_found_without_error_stays_success_with_no_error, ok_state_has_no_activation_error.
+- Mutations (4, all red): remove geocode arm, remove "has an error" guard, remove fetch_failed arm. Gate: make test-local exit 0.
+- Deferred: geocoder test not tagged to a scenario (spec silent on activation outcome); no spec delta added.
+- Units 2, 3, 4 remain.

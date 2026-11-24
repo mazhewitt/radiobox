@@ -13,23 +13,33 @@ use crate::weather_client::Horizon;
 /// and the spec's routing requirement says `intent.args.location` SHALL
 /// be the user-supplied string when `location` is present in the tool
 /// call.
+///
+/// `http_error` is the geocoder's error chain when the lookup failed at
+/// the HTTP layer (an outage, not an unknown place); it lands in
+/// `result.error`, which marks the activation as a failed turn. A plain
+/// "no such place" leaves it `None` and the result has no `error` key.
 pub(super) fn geocode_failed_outcome(
     via: IntentVia,
     horizon: Horizon,
     name_requested: &str,
     spoken: &str,
+    http_error: Option<&str>,
 ) -> SkillOutcome {
+    let mut result = json!({
+        "command": "weather_query",
+        "state": "geocode_failed",
+        "horizon": horizon.as_str(),
+        "location_requested": name_requested,
+        "spoken": spoken,
+    });
+    if let Some(err) = http_error {
+        result["error"] = json!(err);
+    }
     SkillOutcome {
         reply_text: Some(spoken.to_string()),
         via,
         tool: Some("weather_query".to_string()),
-        result: json!({
-            "command": "weather_query",
-            "state": "geocode_failed",
-            "horizon": horizon.as_str(),
-            "location_requested": name_requested,
-            "spoken": spoken,
-        }),
+        result,
         confirmation: None,
         activation_args: json!({
             "horizon": horizon.as_str(),
