@@ -1,0 +1,6 @@
+{
+  "error": {
+    "kind": "vpn_unavailable",
+    "message": "Resolver VPN is not connected to a UK endpoint"
+  }
+}

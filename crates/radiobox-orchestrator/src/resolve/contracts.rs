@@ -40,6 +40,10 @@ const CONTRACTS: &[(&str, &str)] = &[
         include_str!("../../../../contracts/resolver/errors/upstream_bad.json"),
     ),
     (
+        "errors/vpn_unavailable",
+        include_str!("../../../../contracts/resolver/errors/vpn_unavailable.json"),
+    ),
+    (
         "errors/validation",
         include_str!("../../../../contracts/resolver/errors/validation.json"),
     ),

@@ -6777,3 +6777,127 @@ mod episode_navigation_previous_one_after_finish {
         drop(resolver);
     }
 }
+
+// ---- content-resolution: a VPN-down known-episode play speaks the degraded refusal ----
+mod known_episode_vpn_unavailable {
+    use super::contract_stubs::{episode_entry, listing, state_stopped, with};
+    use super::dispatch_test_ctx;
+    use crate::resolve::contracts::contract;
+    use crate::server::{BbcContentKind, LastBbc};
+    use crate::skills::bbc::BbcSkill;
+    use crate::spotify::Provider;
+    use radiobox_voice::skill::{Skill, Utterance};
+    use serde_json::json;
+    use wiremock::matchers::{method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    const PROGRAMME: &str = "b006qshd";
+
+    /// "play the previous one" reaches `play_known_episode`; the resolver
+    /// refuses the on-demand play with `vpn_unavailable`. The listener hears
+    /// the degraded-mode phrase once, never the generic "cannot reach
+    /// playback", and the failure says it was already spoken.
+    // spec: content-resolution/vpn-is-not-available-on-demand-is-refused
+    #[tokio::test]
+    async fn a_vpn_down_step_speaks_what_degraded_mode_can_still_play() {
+        let dir = tempfile::TempDir::new().expect("tempdir");
+        let resolver = MockServer::start().await;
+        let tts = MockServer::start().await;
+        let played_at = (chrono::Utc::now() - chrono::Duration::minutes(10)).to_rfc3339();
+        Mock::given(method("GET"))
+            .and(path("/state"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(state_stopped()))
+            .mount(&resolver)
+            .await;
+        Mock::given(method("GET"))
+            .and(path(format!("/programmes/{PROGRAMME}/episodes")))
+            .respond_with(ResponseTemplate::new(200).set_body_json(listing(vec![
+                with(
+                    episode_entry("m005", "Newest"),
+                    "last_played_at",
+                    json!(null),
+                ),
+                with(
+                    episode_entry("m004", "Current one"),
+                    "last_played_at",
+                    json!(played_at),
+                ),
+                with(
+                    episode_entry("m003", "Older"),
+                    "last_played_at",
+                    json!(null),
+                ),
+            ])))
+            .mount(&resolver)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/play/chosen"))
+            .respond_with(
+                ResponseTemplate::new(503).set_body_json(contract("errors/vpn_unavailable")),
+            )
+            .mount(&resolver)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/speak"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "audio_out": "speaker", "duration_ms": 1, "chars": 30,
+            })))
+            .mount(&tts)
+            .await;
+
+        let mut cfg = (*dispatch_test_ctx(&dir, resolver.uri()).state.config).clone();
+        cfg.tts_enabled = true;
+        cfg.tts_url = tts.uri();
+        let ctx = crate::skills::OrchestratorContext::new(
+            crate::server::ServerState::new(cfg).expect("state"),
+        );
+        ctx.state.playback.switch_provider(Provider::Bbc).await;
+        ctx.state
+            .playback
+            .remember_bbc(LastBbc {
+                kind: BbcContentKind::OnDemand,
+                station_or_title: "Current one".to_string(),
+                programme_id: Some(PROGRAMME.to_string()),
+                episode_pid: Some("m004".to_string()),
+                programme_title: Some("More or Less".to_string()),
+            })
+            .await;
+
+        let utt = Utterance::text("play the previous one".to_string());
+        let claim = BbcSkill::new()
+            .claim(&ctx, &utt)
+            .await
+            .expect("the bare phrase is claimed while a BBC episode is remembered");
+        let failure = BbcSkill::new()
+            .dispatch(&ctx, &utt, claim)
+            .await
+            .expect_err("the resolver refused the on-demand play");
+
+        let spoken: Vec<String> = tts
+            .received_requests()
+            .await
+            .expect("recorded requests")
+            .iter()
+            .filter(|r| r.url.path() == "/speak")
+            .map(|r| {
+                let body: serde_json::Value = serde_json::from_slice(&r.body).expect("json");
+                body["text"].as_str().unwrap_or_default().to_string()
+            })
+            .collect();
+        assert_eq!(spoken.len(), 1, "spoken exactly once: {spoken:?}");
+        assert!(
+            spoken[0].contains("UK connection is down")
+                && spoken[0].contains("live radio and podcasts"),
+            "names what degraded mode can still play: {spoken:?}"
+        );
+        assert!(
+            !spoken[0].contains("cannot reach playback"),
+            "not the generic phrase: {spoken:?}"
+        );
+        assert!(
+            !failure.speak_error_on_failure,
+            "already spoken; post_listen must not speak the generic phrase on top"
+        );
+        assert!(failure.existing_error_tts.is_some());
+    }
+}

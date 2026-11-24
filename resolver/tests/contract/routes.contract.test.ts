@@ -657,6 +657,22 @@ describe('contract: errors', () => {
     await app.close()
   })
 
+  it('vpn_unavailable (503 from /play/chosen when the exit is not UK-eligible)', async () => {
+    const app = await playApp(makeResolver({
+      resolveContent: async () => {
+        throw new ResolverError('vpn_unavailable', 503, 'Resolver VPN is not connected to a UK endpoint')
+      },
+    }))
+    const res = await app.inject({
+      method: 'POST',
+      url: '/play/chosen',
+      payload: { ...TIER1_CANDIDATE, episode_pid: 'm000zzzz' },
+    })
+    expect(res.statusCode).toBe(503)
+    await snapshot('errors/vpn_unavailable', res.json())
+    await app.close()
+  })
+
   it('validation (400 from the listing route)', async () => {
     const app = await programmesApp(newMemory())
     const res = await app.inject({ method: 'GET', url: '/programmes/NOT-A-PID/episodes' })

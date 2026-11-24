@@ -11,11 +11,14 @@ use radiobox_common::types::ContentType;
 use radiobox_voice::skill::{IntentVia, SkillFailure, SkillOutcome};
 use serde_json::json;
 
-use super::bbc::{attach_tts, bbc_episode_offer_outcome, episode_miss_failure, may_open_window};
+use super::bbc::{
+    attach_tts, bbc_episode_offer_outcome, episode_miss_failure, may_open_window,
+    spoken_play_failure,
+};
 use super::shared::normalise_utterance;
 use super::OrchestratorContext;
 use crate::confirmation::dispatch_confirmation;
-use crate::http::{app_error_to_skill_failure, map_resolve_error};
+use crate::http::map_resolve_error;
 use crate::resolve;
 use crate::skills::episode_step::MissReason;
 
@@ -217,9 +220,12 @@ pub(super) async fn play_known_episode(
 ) -> Result<SkillOutcome, SkillFailure> {
     let cfg = ctx.state.config.as_ref();
     let candidate = step_candidate(programme_id, spoken_label);
-    let mut envelope = resolve::play_chosen(cfg, &candidate, episode_pid)
-        .await
-        .map_err(|err| app_error_to_skill_failure(map_resolve_error("play_audio", err)))?;
+    let mut envelope = match resolve::play_chosen(cfg, &candidate, episode_pid).await {
+        Ok(envelope) => envelope,
+        Err(err) => {
+            return Err(spoken_play_failure(ctx, map_resolve_error("play_audio", err)).await)
+        }
+    };
     // Mixed-deploy tolerance: a resolver older than the play-response identity
     // contract replies `{state,title,source,started_at}` only. We chose this
     // programme and this pid, so fill what it omitted rather than recording a

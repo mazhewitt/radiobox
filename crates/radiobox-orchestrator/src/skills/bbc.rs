@@ -870,20 +870,27 @@ pub(super) async fn dispatch_audio(
             Err(episode_miss_failure(ctx, &name, reason).await)
         }
         // 3. It failed.
-        Err(source) => {
-            // Speak the kind-specific error TTS now; failure carries the
-            // already-spoken flag so post_listen doesn't double-speak.
-            let diag = speak_error(&ctx.state, spoken_error_message(&source)).await;
-            let mut failure = app_error_to_skill_failure(source);
-            failure.speak_error_on_failure = false;
-            if let Some(d) = diag {
-                if let Ok(value) = serde_json::to_value(&d) {
-                    failure.existing_error_tts = Some(value);
-                }
-            }
-            Err(failure)
+        Err(source) => Err(spoken_play_failure(ctx, source).await),
+    }
+}
+
+/// Speak the kind-specific error TTS for a failed play now, and return the
+/// failure flagged as already spoken so post_listen doesn't double-speak.
+/// `app_error_to_skill_failure` collapses `GeoBlocked` into the generic
+/// unreachable kind, so the distinct phrase must be spoken before converting.
+pub(super) async fn spoken_play_failure(
+    ctx: &OrchestratorContext,
+    source: AppError,
+) -> SkillFailure {
+    let diag = speak_error(&ctx.state, spoken_error_message(&source)).await;
+    let mut failure = app_error_to_skill_failure(source);
+    failure.speak_error_on_failure = false;
+    if let Some(d) = diag {
+        if let Ok(value) = serde_json::to_value(&d) {
+            failure.existing_error_tts = Some(value);
         }
     }
+    failure
 }
 pub(super) fn attach_tts(result: &mut Value, tts: crate::tts::TtsDiagnostic) {
     let diag = serde_json::to_value(tts).expect("TTS diagnostic should serialize");

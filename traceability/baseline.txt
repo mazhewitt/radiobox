@@ -62,7 +62,6 @@ content-resolution/resolver-calls-mediaselector-with-pc-cvid-for-on-demand
 content-resolution/spike-recorded-the-chosen-option-as-d-switch-to-pc-cvid-mediaset-shape
 content-resolution/the-orchestrator-never-recomputes-scores
 content-resolution/validate-mpv-plays-the-resulting-url-without-a-cookie-jar
-content-resolution/vpn-is-not-available-on-demand-is-refused
 episode-navigation/a-channel-that-cannot-ask-plays-the-latest-and-says-so
 inference-warmth/first-command-of-the-day-is-warm
 latency-observability/regex-match-span-emitted-after-a-successful-asr-call

@@ -1,6 +1,6 @@
 # Five minor defects found while writing the missing tests (lanes run 1)
 
-Status: ready-for-agent (unit 1 landed 2026-11-24; remaining: units 2-5 — was: ready-for-agent (2026-11-23 — five independent units, each specified and offline-verifiable; do one per iteration))
+Status: ready-for-agent (units 1-2 landed 2026-11-24; remaining: units 3-5 — was: ready-for-agent (2026-11-23 — five independent units, each specified and offline-verifiable; do one per iteration))
 Priority: low
 Reported: 2026-11-23
 Reporter: claude (test-gap lanes run 1, workflow run `wf_ac7b5470-5d5`; evidence per scenario in `.scratch/spec-traceability/SET-ASIDE.tsv`)
@@ -78,3 +78,11 @@ that fails when a `/play/chosen` stub is not built from a contract. Tests only.
 - Mutation: 1 mutation inside the diff, all red.
 - Traceability: tagged `wake-word-loop/empty-manifest-returns-503`; apply + promote --method mutation; baseline updated; SET-ASIDE row removed. Link covers the WARN half only; the 503 half stays covered by `test_play_canned_empty_manifest_returns_503` (no link of its own).
 - Gate: `make test-local` exit 0. No spec or contract changes. Deferred: units 2-5.
+
+### 2026-11-24 (scratch-loop, opus-implementer + adversarial-critic) — Unit 2 landed
+
+- Fix: `play_known_episode` with a resolver `vpn_unavailable` now speaks "Sorry, the UK connection is down, so I can only play live radio and podcasts." once and marks the failure as already spoken (`speak_error_on_failure=false`, `existing_error_tts` set). Shared helper `spoken_play_failure(ctx, AppError)` used by bbc.rs and `bbc_step::play_known_episode` (covers answer turn and next/previous). `http/errors.rs` unchanged.
+- Contract: new case `errors/vpn_unavailable` (resolver contract test, regenerated, registered in `resolve/contracts.rs`).
+- Test: `skills::bbc::tests::known_episode_vpn_unavailable::a_vpn_down_step_speaks_what_degraded_mode_can_still_play` (wiremock resolver + Piper; one /speak, right phrase, no "cannot reach playback", flagged spoken). Red before the fix. Mutation: 2 mutations inside the diff, all red.
+- Traceability: tagged, apply + promote --method mutation, baseline updated, SET-ASIDE row removed.
+- Gate: `make test-local` exit 0 (one unrelated timing flake on first run, passed alone and on re-run). Deferred: units 3-5.
