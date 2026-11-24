@@ -83,3 +83,11 @@ Not checked against the real Spotify API: what it answers to a pause naming a
 device that exists but is not the active one. Any error gives `paused: false`
 and the capture opens, which is the wanted outcome; only the log line
 ("capture proceeds with music at full volume") is then misleading.
+
+**2026-11-24, decision on voice "pause" and "stop" (Maz).** Asked what
+"Jarvis, stop" should do when the music has moved to a phone: "Keep it: stop
+the phone". The code stays as it is; `playback/spec.md` now says pause and
+stop carry no device id and act on the account's active session, and
+`pause_stop_resume_spotify_mcp_tests.rs` asserts that no device id is sent
+even after a play on the Radiobox (red when the pause is aimed).
+

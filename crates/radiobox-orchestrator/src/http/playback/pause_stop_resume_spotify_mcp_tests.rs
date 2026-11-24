@@ -11,7 +11,7 @@ use wiremock::{Mock, MockServer, Request, ResponseTemplate};
 
 use crate::config::Config;
 use crate::server::ServerState;
-use crate::spotify::Provider;
+use crate::spotify::{ContextKind, DeviceInfo, Provider};
 
 use super::execute_playback_control;
 use super::tests_common::{spotify_state_with_config, test_config};
@@ -55,19 +55,40 @@ async fn spotify_current(
     state
 }
 
+/// Pause and stop go to the account's active Spotify session: the request
+/// carries no device id, even though an earlier play told the client the
+/// Radiobox device's id (Maz, 2026-11-24: "stop" stops the music wherever it
+/// is playing). Only the wake-word pause is aimed at the Radiobox.
 async fn assert_pause_hits_spotify(action: PlaybackControlRequestAction, name: &str) {
     let dir = TempDir::new().unwrap();
     let accounts = MockServer::start().await;
     let api = MockServer::start().await;
     let resolver = untouchable_resolver().await;
+    for p in ["/v1/me/player", "/v1/me/player/play"] {
+        Mock::given(method("PUT"))
+            .and(path(p))
+            .respond_with(ResponseTemplate::new(204))
+            .mount(&api)
+            .await;
+    }
     Mock::given(method("PUT"))
         .and(path("/v1/me/player/pause"))
+        .and(|req: &Request| req.url.query().is_none())
         .respond_with(ResponseTemplate::new(204))
         .expect(1)
         .mount(&api)
         .await;
 
     let state = spotify_current(&resolver, &accounts, &api, &dir).await;
+    let radiobox = DeviceInfo {
+        id: "kitchen-id".to_string(),
+        is_active: false,
+    };
+    state
+        .spotify_client
+        .play_context("spotify:album:ALB1", &ContextKind::Album, &radiobox)
+        .await
+        .expect("an earlier play on the Radiobox device");
     let value = execute_playback_control(&state, action)
         .await
         .expect("spotify pause ok");

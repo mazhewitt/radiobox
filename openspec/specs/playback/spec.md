@@ -90,7 +90,7 @@ The value SHALL be readable by `playback_control` and `now_playing` for backend 
 
 The orchestrator's `playback_control` handler SHALL branch on `current_provider` for every action. When `Spotify`:
 
-- `pause` and `stop` SHALL call `PUT /v1/me/player/pause` on the named librespot device via the Spotify Web API client.
+- `pause` and `stop` SHALL call `PUT /v1/me/player/pause` via the Spotify Web API client with no device id, so they act on the account's active Spotify session wherever it is playing: "stop" stops the music even when someone has moved the session to a phone (decided 2026-11-24). Only the wake-word pause is aimed at the Radiobox device; see the `audio-duck-on-wake` capability.
 - `resume` SHALL call `PUT /v1/me/player/play` (with no body) to resume the same context.
 - `next` SHALL call `POST /v1/me/player/next` on the named librespot device.
 - `previous` SHALL call `POST /v1/me/player/previous` on the named librespot device.
@@ -111,14 +111,14 @@ Spotify has no separate "stop" semantics distinct from "pause"; for the Spotify 
 - **WHEN** `current_provider == Spotify`
 - **AND** an MCP client POSTs `{ "action": "pause" }` to `/mcp/tools/playback_control`
 - **THEN** the orchestrator does NOT call the resolver `/pause`
-- **AND** the orchestrator calls `PUT /v1/me/player/pause` on the named "Radiobox" device
+- **AND** the orchestrator calls `PUT /v1/me/player/pause` with no device id, which pauses the account's active Spotify session (the Radiobox, unless the session has been moved to another device)
 - **AND** the response envelope reports the Spotify Web API outcome
 
 #### Scenario: Stop while current provider is Spotify maps to pause
 
 - **WHEN** `current_provider == Spotify`
 - **AND** an MCP client POSTs `{ "action": "stop" }` to `/mcp/tools/playback_control`
-- **THEN** the orchestrator calls `PUT /v1/me/player/pause` (NOT an `mpv stop` against the resolver)
+- **THEN** the orchestrator calls `PUT /v1/me/player/pause` with no device id (NOT an `mpv stop` against the resolver)
 - **AND** the envelope reports the pause outcome
 - **AND** `current_provider` remains `Provider::Spotify`
 
