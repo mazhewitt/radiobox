@@ -207,8 +207,6 @@ def test_slow_turn_fires_the_deferred_ack_at_the_grace_window_and_a_late_result_
 
     # The result arrives while the ack is still playing.
     assert _post_play_canned(base, "playing_radio_4") == 202
-    _wait_until(lambda: player.ended(result_wav), "the result WAV to play")
-    assert player.kwargs[result_wav].get("track_result") is True
 
     player.release_ack.set()
     _wait_until(
@@ -217,6 +215,11 @@ def test_slow_turn_fires_the_deferred_ack_at_the_grace_window_and_a_late_result_
     )
     assert player.at("interrupted", ack_wav) is None, "the ack was stopped mid-play"
     assert player.ended(ack_wav), "the ack plays to completion"
+    _wait_until(lambda: player.ended(result_wav), "the result WAV to play")
+    assert player.kwargs[result_wav].get("track_result") is True
+    assert player.at("start", result_wav) >= player.at("end", ack_wav), (
+        "the result plays after the ack, not over it"
+    )
     assert not player.kwargs[ack_wav].get("track_result"), (
         "the ack must not sit in the killable result slot"
     )

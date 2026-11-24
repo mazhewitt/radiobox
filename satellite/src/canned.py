@@ -159,6 +159,7 @@ def play_cue(
     request_epoch: int | None = None,
     warn_if_missing: bool = True,
     thread_name: str | None = None,
+    after: threading.Event | None = None,
 ) -> bool:
     """Dispatch a canned WAV by id to a background daemon thread. Never
     blocks on playback. Returns True if the id resolved and a thread was
@@ -170,6 +171,9 @@ def play_cue(
     - `request_epoch` given → result playback: handle-tracked
       (`track_result=True`) with the originating turn's epoch re-checked just
       before audio is emitted (belt to the handle-kill).
+    - `after` given → the thread first waits (bounded by
+      `_AFTER_WAIT_MAX_S`) for that Event, e.g. a deferred ack still playing,
+      so this cue plays after it rather than over it.
     """
     path = _CANNED_BY_ID.get(phrase_id)
     if path is None:
@@ -182,6 +186,8 @@ def play_cue(
         target, args, kwargs = audio_playback._play_wav_blocking, (path,), {}
         if request_epoch is not None:
             kwargs = {"track_result": True, "request_epoch": request_epoch}
+    if after is not None:
+        target, args, kwargs = _play_after, (after, target, args, kwargs), {}
     threading.Thread(
         target=target,
         args=args,
@@ -192,7 +198,21 @@ def play_cue(
     return True
 
 
-def play_canned_by_id(phrase_id: str, request_epoch: int = 0) -> bool:
+# Upper bound on waiting for a preceding cue: an ack WAV is ~1-2 s, so this
+# only matters if its player hangs — the result still plays, just late.
+_AFTER_WAIT_MAX_S = 10.0
+
+
+def _play_after(after: threading.Event, target, args, kwargs) -> None:
+    after.wait(timeout=_AFTER_WAIT_MAX_S)
+    target(*args, **kwargs)
+
+
+def play_canned_by_id(
+    phrase_id: str,
+    request_epoch: int = 0,
+    after: threading.Event | None = None,
+) -> bool:
     """Dispatch a canned WAV by id to a background thread on the canned-ack
     sink. Returns True if the id resolved and a thread was spawned, False if
     the id is unknown. Does NOT block on playback — callers (the loopback
@@ -201,12 +221,15 @@ def play_canned_by_id(phrase_id: str, request_epoch: int = 0) -> bool:
     `request_epoch` is the originating turn's epoch; the playback thread
     re-checks it just before emitting audio so a turn superseded between the
     handler's gate and actual playback is skipped (belt to the handle-kill).
+    `after`: an Event (the playing deferred ack's done) to wait for first;
+    the epoch re-check still runs after the wait.
     """
     return play_cue(
         phrase_id,
         request_epoch=request_epoch,
         warn_if_missing=False,
         thread_name=f"radiobox-canned-{phrase_id}",
+        after=after,
     )
 
 

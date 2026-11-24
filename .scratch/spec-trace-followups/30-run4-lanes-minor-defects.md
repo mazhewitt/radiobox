@@ -1,6 +1,6 @@
 # Four minor defects found while writing the missing tests (lanes run 4)
 
-Status: unit 1 landed 2026-11-24; remaining: units 2, 3, 4 — ready-for-agent (was: ready-for-agent (2026-11-24 — four independent units, each specified and offline-verifiable; do one per iteration))
+Status: units 1, 2 landed 2026-11-24; remaining: units 3, 4 — ready-for-agent (was: unit 1 landed 2026-11-24; remaining: units 2, 3, 4 — ready-for-agent (was: ready-for-agent (2026-11-24 — four independent units, each specified and offline-verifiable; do one per iteration)))
 Priority: low
 Reported: 2026-11-24
 Reporter: claude (test-gap lanes run 4, workflow run `wf_0c948834-d7e`; evidence per scenario in `.scratch/spec-traceability/SET-ASIDE.tsv`)
@@ -125,4 +125,16 @@ Unit 1 is done, and the retry finding about the geocoder outage is fixed too.
 - Tests: tests/http_listen_weather_activation_buffer.rs::weather_open_meteo_500_speaks_template_and_records_fetch_failed_error (replaces the old "success" test; tagged, ledger row verified/mutation, removed from baseline.txt and SET-ASIDE.tsv) and ::weather_geocoder_503_records_error_outcome_naming_geocode_failed (red before, green after); unit tests in src/http/listen/activation_outcome_tests.rs: geocode_not_found_without_error_stays_success_with_no_error, ok_state_has_no_activation_error.
 - Mutations (4, all red): remove geocode arm, remove "has an error" guard, remove fetch_failed arm. Gate: make test-local exit 0.
 - Deferred: geocoder test not tagged to a scenario (spec silent on activation outcome); no spec delta added.
-- Units 2, 3, 4 remain.
+- Units 3, 4 remain after unit 2 (below).
+
+### 2026-11-24 (scratch-loop, opus-implementer + adversarial-critic)
+
+Unit 2 is done. When a canned result arrives while a deferred ack is still playing, it now waits for the ack to finish before it starts. The ack is not stopped, and the `ack.fired_then_result_inside_window` log line is unchanged. The full local gate (`make test-local`) passed. The fix only reaches the Pi after a wakeword-image deploy, which is a human step.
+
+- ack.py: module-level `_playing_ack_done` holds the done event of the playing ack; `_fire_deferred_ack` sets it and clears it in `finally`; `playing_ack_done()` reads without consuming.
+- canned.py: `play_cue` and `play_canned_by_id` take optional `after=`; the playback thread waits at most 10 s (`_AFTER_WAIT_MAX_S`), then plays via the same path (epoch re-check still runs).
+- http_server.py: `/play-canned/<id>` reads the playing-ack event before `cancel_pending_ack`, passes `after=` only when an ack is playing.
+- Tests: new `test_canned_result_waits_for_the_playing_deferred_ack_to_finish` (satellite/tests/test_wakeword_cancel_ack_loopback_and_midplay.py), tagged with the scenario id. Reordered `test_slow_turn_fires_the_deferred_ack...` so the ack is released first and the result must start after it ends.
+- Mutation: 1 mutation (remove the wait), both tests red. Gate: make test-local exit 0.
+- Traceability: apply, promote --method mutation, scan --update-baseline; SET-ASIDE.tsv line 91 removed.
+- Other result path: the satellite has no `/play` route (routes: /health, /chime/*, /cancel-ack, /play-canned/<id>); orchestrator `/play` goes to resolver/player for content. Grepped only.

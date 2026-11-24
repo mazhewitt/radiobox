@@ -46,6 +46,10 @@ _pending_ack_turn_id: str = ""
 # retraction decision. Consumed by `take_ack_fired`; cleared on every new
 # schedule so it never grows past one in-flight turn.
 _fired_turn_ids: dict[str, threading.Event] = {}
+# The done Event of the deferred ack that is playing right now, or None. Not
+# consumed by readers (unlike `_fired_turn_ids`): a canned result arriving
+# mid-ack waits on it so the result plays after the ack, not on top of it.
+_playing_ack_done: threading.Event | None = None
 
 
 # The tick's dB-scaled, failure-tolerant player now lives with the other
@@ -75,7 +79,7 @@ def _fire_deferred_ack(timer_ref: threading.Timer) -> None:
     out of the pending slot between Timer scheduling and this body running
     (closes the race where cancel arrives milliseconds before the OS fires
     the timer)."""
-    global _pending_ack_fire_ts, _pending_ack_timer
+    global _pending_ack_fire_ts, _pending_ack_timer, _playing_ack_done
     path = canned._select_ack_path()
     if path is None:
         return
@@ -87,6 +91,7 @@ def _fire_deferred_ack(timer_ref: threading.Timer) -> None:
         done = threading.Event()
         if turn_id:
             _fired_turn_ids[turn_id] = done
+        _playing_ack_done = done
     LOG.info("ack.fired_deferred path=%s turn_id=%s", path.name, turn_id)
     try:
         audio_playback._play_wav_blocking(path)
@@ -94,12 +99,22 @@ def _fire_deferred_ack(timer_ref: threading.Timer) -> None:
         LOG.warning("ack.fire_failed err=%s turn_id=%s", err, turn_id)
     finally:
         done.set()
+        with _pending_ack_lock:
+            if _playing_ack_done is done:
+                _playing_ack_done = None
         # Clear stale fire_ts so a much-later cancel doesn't mis-log a huge
         # elapsed_ms as `fired_then_result_inside_window`.
         with _pending_ack_lock:
             if _pending_ack_timer is timer_ref:
                 _pending_ack_timer = None
                 _pending_ack_fire_ts = None
+
+
+def playing_ack_done() -> threading.Event | None:
+    """The done Event of the deferred ack currently playing, or None when no
+    ack is mid-playback. Does not consume anything."""
+    with _pending_ack_lock:
+        return _playing_ack_done
 
 
 def take_ack_fired(turn_id: str) -> threading.Event | None:

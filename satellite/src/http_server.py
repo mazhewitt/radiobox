@@ -168,11 +168,15 @@ def run_health_server(cfg: config.Config, port: int = 8081) -> None:
                 # BEFORE the result WAV is dispatched. Idempotent and a
                 # no-op when no ack is pending (after-boop / preroll-only
                 # branches that suppress scheduling).
+                # A deferred ack already mid-playback is not stopped: the
+                # result waits for it to finish (ack plays to completion).
+                playing_ack = ack.playing_ack_done()
                 ack.cancel_pending_ack("play_canned")
                 # wake-speaker-warmup: the canned result is the handoff — stop
                 # the warm-up (the gate it opened stays open for the reply).
                 warmup.stop_warmup()
-                if canned.play_canned_by_id(phrase_id, request_epoch):
+                extra = {"after": playing_ack} if playing_ack else {}
+                if canned.play_canned_by_id(phrase_id, request_epoch, **extra):
                     self._send_json(202, {"id": phrase_id, "dispatched": True})
                 else:
                     self._send_json(404, {"error": "unknown_canned_id", "id": phrase_id})

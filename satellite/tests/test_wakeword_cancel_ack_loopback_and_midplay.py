@@ -167,3 +167,76 @@ def test_cancel_ack_mid_playback_leaves_the_playing_ack_running_to_completion(
     assert done_file.read_text() == "played"
     fired = ack.take_ack_fired("turn-midplay-real")
     assert fired is not None and fired.wait(timeout=5), "ack playback never ended"
+
+
+_TIMED_PLAYER = r"""
+import os, sys, time
+pid_file, release_file, start_file, end_file = sys.argv[1:5]
+open(start_file, "w").write(repr(time.monotonic()))
+open(pid_file, "w").write(str(os.getpid()))
+deadline = time.monotonic() + 30
+while release_file and not os.path.exists(release_file) and time.monotonic() < deadline:
+    time.sleep(0.01)
+open(end_file, "w").write(repr(time.monotonic()))
+"""
+
+
+# spec: wake-word-loop/result-arrives-after-deferred-ack-has-started-playing
+def test_canned_result_waits_for_the_playing_deferred_ack_to_finish(
+    monkeypatch, tmp_path, caplog
+):
+    port = 18293
+    _start_server(port)
+
+    fake_ack = tmp_path / "ack.wav"
+    fake_ack.write_bytes(b"RIFF" + b"\x00" * 40)
+    fake_result = tmp_path / "result.wav"
+    fake_result.write_bytes(b"RIFF" + b"\x00" * 40)
+    monkeypatch.setattr(canned, "_ACK_PATHS", [fake_ack])
+    monkeypatch.setattr(canned, "_CANNED_BY_ID", {"result_x": fake_result})
+
+    release_file = tmp_path / "release"
+
+    def _argv(path, volume=None):
+        name = "ack" if str(path) == str(fake_ack) else "result"
+        return [
+            sys.executable, "-c", _TIMED_PLAYER,
+            str(tmp_path / f"{name}.pid"),
+            str(release_file) if name == "ack" else "",
+            str(tmp_path / f"{name}.start"),
+            str(tmp_path / f"{name}.end"),
+        ]
+
+    monkeypatch.setattr(audio_playback, "PIPEWIRE_MODE", True)
+    monkeypatch.setattr(audio_playback, "_pwplay_command", _argv)
+    epoch = audio_playback.get_active_epoch()
+
+    ack.schedule_deferred_ack(20, turn_id="turn-result-after-ack")
+    ack_pid_file = tmp_path / "ack.pid"
+    assert _wait_until(
+        lambda: ack_pid_file.exists() and ack_pid_file.read_text().strip() != ""
+    ), "ack player never started"
+    ack_pid = int(ack_pid_file.read_text())
+
+    with caplog.at_level("INFO", logger="radiobox.wakeword"):
+        resp = requests.post(
+            f"http://127.0.0.1:{port}/play-canned/result_x?epoch={epoch}",
+            timeout=2,
+        )
+    assert resp.status_code == 202
+    assert resp.json()["dispatched"] is True
+    assert "ack.fired_then_result_inside_window" in caplog.text
+
+    # While the ack is still held mid-play, the result must not start.
+    assert not _wait_until(
+        (tmp_path / "result.start").exists, timeout=0.5
+    ), "result started on top of the playing ack"
+    assert _pid_alive(ack_pid), "result arrival stopped the playing ack"
+
+    release_file.write_text("go")
+    assert _wait_until((tmp_path / "ack.end").exists), "ack never completed"
+    assert _wait_until((tmp_path / "result.end").exists), "result never played"
+    ack_end = float((tmp_path / "ack.end").read_text())
+    result_start = float((tmp_path / "result.start").read_text())
+    assert result_start >= ack_end
+    assert ack.take_ack_fired("turn-result-after-ack") is not None
