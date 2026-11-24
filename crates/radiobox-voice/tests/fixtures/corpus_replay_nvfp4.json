@@ -1,10 +1,10 @@
 {
   "meta": {
-    "ollama_version": "0.40.15",
+    "ollama_version": "0.40.18",
     "model": "gemma4:e4b-nvfp4",
     "digest": "64af8205368d06c46ab8e2fdc458ad9465caaf7d020544fdfab0ea7f30602a66",
-    "captured_at": "2026-11-13",
-    "git_rev": "cf4f6c98"
+    "captured_at": "2026-11-24",
+    "git_rev": "3c95b682"
   },
   "rows": [
     {
