@@ -19,7 +19,23 @@
   ansible.builtin.systemd_service:
     name: radiobox-gluetun
   register: gluetun_status
-  failed_when: gluetun_status.status.ActiveState != 'active'
+  failed_when: false
+
+- name: Assert Gluetun unit is active
+  ansible.builtin.assert:
+    that:
+      - gluetun_status.status.ActiveState == 'active'
+    fail_msg: >-
+      {% if gluetun_status.status.LoadState | default('not-found') == 'not-found' %}
+      radiobox-gluetun.service was not generated: Quadlet source
+      /etc/containers/systemd/radiobox-gluetun.container is missing. It is installed by
+      the quadlet_install role (roles/quadlet_install/templates/radiobox-gluetun.container.j2);
+      re-run the deploy so that role renders it.
+      {% else %}
+      radiobox-gluetun.service is {{ gluetun_status.status.ActiveState | default('missing') }}.
+      Inspect 'journalctl -u radiobox-gluetun.service -n 50 --no-pager'
+      and 'podman logs radiobox-gluetun'.
+      {% endif %}
 
 - name: Check bbc-netns service is active
   ansible.builtin.systemd_service:
@@ -31,7 +47,23 @@
   ansible.builtin.systemd_service:
     name: radiobox-bbc-chromium
   register: chromium_status
-  failed_when: chromium_status.status.ActiveState != 'active'
+  failed_when: false
+
+- name: Assert Chromium unit is active
+  ansible.builtin.assert:
+    that:
+      - chromium_status.status.ActiveState == 'active'
+    fail_msg: >-
+      {% if chromium_status.status.LoadState | default('not-found') == 'not-found' %}
+      radiobox-bbc-chromium.service was not generated: Quadlet source
+      /etc/containers/systemd/radiobox-bbc-chromium.container is missing. It is installed by
+      the quadlet_install role (roles/quadlet_install/templates/radiobox-bbc-chromium.container.j2);
+      re-run the deploy so that role renders it.
+      {% else %}
+      radiobox-bbc-chromium.service is {{ chromium_status.status.ActiveState | default('missing') }}.
+      Inspect 'journalctl -u radiobox-bbc-chromium.service -n 50 --no-pager'
+      and 'podman logs radiobox-bbc-chromium'.
+      {% endif %}
 
 - name: Check resolver service is active
   ansible.builtin.systemd_service:
@@ -44,9 +76,16 @@
     that:
       - resolver_status.status.ActiveState == 'active'
     fail_msg: >-
+      {% if resolver_status.status.LoadState | default('not-found') == 'not-found' %}
+      radiobox-resolver.service was not generated: Quadlet source
+      /etc/containers/systemd/radiobox-resolver.container is missing. It is installed by
+      the quadlet_install role (roles/quadlet_install/templates/radiobox-resolver.container.j2);
+      re-run the deploy so that role renders it.
+      {% else %}
       radiobox-resolver.service is {{ resolver_status.status.ActiveState | default('missing') }}.
       Inspect 'journalctl -u radiobox-resolver.service -n 50 --no-pager'
       and 'podman logs radiobox-resolver'.
+      {% endif %}
 
 - name: Check Piper service is active
   ansible.builtin.systemd_service:
@@ -481,9 +520,11 @@
     that:
       - item.rc == 0
     fail_msg: >-
-      /etc/containers/systemd/{{ item.item }}.container is missing or lacks
-      Image=localhost/{{ item.item }}:. Inspect
-      'journalctl -u {{ item.item }}.service -n 50 --no-pager'
+      Quadlet source /etc/containers/systemd/{{ item.item }}.container is
+      missing or lacks Image=localhost/{{ item.item }}:. It is installed by the
+      quadlet_install role (roles/quadlet_install/templates/{{ item.item }}.container.j2);
+      re-run the deploy so that role renders it. Once it is installed, the
+      generated service logs are in 'journalctl -u {{ item.item }}.service -n 50 --no-pager'
       and 'podman logs {{ item.item }}'.
   loop: "{{ quadlet_image_refs.results }}"
   loop_control:
@@ -494,8 +535,23 @@
   ansible.builtin.shell:
     cmd: "set -o pipefail && systemctl cat '{{ item }}.service' | grep '/run/systemd/generator/{{ item }}.service' >/dev/null"
     executable: /bin/bash
+  register: quadlet_generated_units
   changed_when: false
+  failed_when: false
   loop: "{{ radiobox_guarded_units }}"
+
+- name: Assert every guarded unit is Quadlet generator output
+  ansible.builtin.assert:
+    that:
+      - item.rc == 0
+    fail_msg: >-
+      {{ item.item }}.service is not Quadlet generator output: systemctl cat does
+      not show /run/systemd/generator/{{ item.item }}.service. Look for a
+      handwritten unit shadowing it (systemctl cat {{ item.item }}.service) and
+      check the Quadlet source /etc/containers/systemd/{{ item.item }}.container.
+  loop: "{{ quadlet_generated_units.results }}"
+  loop_control:
+    label: "{{ item.item }}"
 
 # Probes D + the former bind-only task: lo plus the tunnel interface, and the
 # bind inode is the LIVE gluetun netns.

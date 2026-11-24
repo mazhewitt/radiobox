@@ -110,7 +110,6 @@ network-isolation/root-netns-egress-is-direct-lan-after-provisioning
 network-isolation/second-run-on-an-already-provisioned-host-is-a-no-op
 network-isolation/single-gluetun-cycle-returns-cdp-to-reachable
 network-isolation/ten-consecutive-gluetun-cycles-do-not-exhaust-resources
-network-isolation/verify-script-checks-source-and-generated-unit-presence
 network-isolation/verify-script-passes-on-a-correctly-provisioned-host
 network-isolation/verify-script-still-validates-isolation-guarantees
 orchestrator-packaging/env-changes-apply-on-restart-without-rebuilding-the-image

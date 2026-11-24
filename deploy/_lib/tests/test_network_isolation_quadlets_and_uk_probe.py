@@ -84,13 +84,21 @@ class QuadletSourcesTests(unittest.TestCase):
             self.assertIn(f"'{unit}'", guarded)
         generator = [
             body for name, body in tasks(VERIFY_ROLE)
-            if "Quadlet generator output" in name
+            if name.startswith("Check ") and "Quadlet generator output" in name
         ]
         self.assertEqual(len(generator), 1)
         self.assertIn("systemctl cat '{{ item }}.service'", generator[0])
         self.assertIn("/run/systemd/generator/{{ item }}.service", generator[0])
         self.assertIn('loop: "{{ radiobox_guarded_units }}"', generator[0])
-        self.assertNotIn("failed_when: false", generator[0])
+        # The check registers; the paired assert fails the play per unit.
+        self.assertIn("register: quadlet_generated_units", generator[0])
+        asserts = [
+            body for name, body in tasks(VERIFY_ROLE)
+            if name == "Assert every guarded unit is Quadlet generator output"
+        ]
+        self.assertEqual(len(asserts), 1)
+        self.assertIn("item.rc == 0", asserts[0])
+        self.assertIn('loop: "{{ quadlet_generated_units.results }}"', asserts[0])
 
 
 class BehaviouralSemanticsTests(unittest.TestCase):

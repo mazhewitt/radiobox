@@ -1,6 +1,6 @@
 # Three minor defects found while writing the missing tests (lanes run 2)
 
-Status: ready-for-agent — unit 1 landed 2026-11-24; remaining: unit 2, unit 3 — was: ready-for-agent (2026-11-23 — three independent units, each specified and offline-verifiable; do one per iteration)
+Status: ready-for-agent — units 1, 2 landed 2026-11-24; remaining: unit 3 — was: ready-for-agent (2026-11-23 — three independent units, each specified and offline-verifiable; do one per iteration)
 Priority: low
 Reported: 2026-11-23
 Reporter: claude (test-gap lanes run 2, workflow run `wf_f42de7ee-56b`; evidence per scenario in `.scratch/spec-traceability/SET-ASIDE.tsv`)
@@ -92,3 +92,9 @@ TDD: test written first; it failed because the URL appeared in the captured stde
 Files: resolver/src/mpvProcess.ts, resolver/tests/unit/mpvOutputCapture.test.ts (new; "redacts stream URLs from mpv stdout/stderr lines but keeps the rest of the line"), traceability/ledger.tsv, traceability/baseline.txt, .scratch/spec-traceability/SET-ASIDE.tsv (row removed). The test calls the function with a fake child process and spies on process.stderr.write; covers stdout (30), stderr (40), a quoted URL, a URL split across chunks, and flush of an unterminated line on 'end'.
 
 Gate: make test-local exit 0. No contract change, no openspec/specs edits. Deferred: the fix needs a resolver deploy to take effect (human step, not run). Units 2 and 3 remain.
+
+### 2026-11-24 (scratch-loop, opus-implementer + adversarial-critic) — unit 2 landed
+
+Unit 2 done. Gluetun and chromium use register-then-assert like the resolver; Probe M's fail_msg names the missing or wrong /etc/containers/systemd/<unit>.container and the quadlet_install role; Probe N says the unit is not Quadlet generator output. Critic finding fixed: the three service asserts run before Probe M, so their fail_msgs now branch on LoadState == 'not-found' (names the source path, the quadlet_install role and its template, says re-run the deploy) versus service-side advice (journalctl -u, podman logs). Pass/fail conditions unchanged.
+
+Tests: deploy/_lib/tests/test_network_isolation_verify_script_checks_source_and_generated_unit_presence.py (ServiceSideDiagnosticsTests asserts the not-found branch for gluetun/chromium/resolver). Mutation: 4 mutants, all killed. Ledger row, baseline line dropped, SET-ASIDE row removed, TEST-GAPS regenerated. Gate: make test-local exit 0; spec_trace scan --gate clean. No playbook run. Unit 3 remains.
