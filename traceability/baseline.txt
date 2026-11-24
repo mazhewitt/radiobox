@@ -282,7 +282,6 @@ voice-timers/timer-survives-a-quadlet-redeploy
 wake-word-loop/a-short-command-spoken-promptly-after-the-wake-word-straddling-the-capture-boundary-is-not-lost-to-a-no-speech-bail
 wake-word-loop/aec-reference-matches-ducked-playback-level
 wake-word-loop/bake-target-produces-all-manifest-wavs-from-a-fresh-checkout
-wake-word-loop/empty-manifest-returns-503
 wake-word-loop/epoch-dispatch-is-additive-to-the-existing-contract
 wake-word-loop/fixture-mode-produces-a-deterministic-round-trip
 wake-word-loop/fixture-mode-skips-listening-start-and-dispatches-with-tick-attempt

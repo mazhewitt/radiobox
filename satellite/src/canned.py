@@ -37,7 +37,7 @@ def _load_manifest_views(
       short-circuit Piper for canonical confirmation phrases (e.g.
       "Playing Radio 4." → `playing_radio_4`).
 
-    A missing or undecodable manifest yields ``({}, {})``.
+    A missing, undecodable or empty manifest yields ``({}, {})`` with a WARN.
     """
     manifest_path = canned_dir / "manifest.toml"
     try:
@@ -48,6 +48,9 @@ def _load_manifest_views(
         return {}, {}
     except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as err:
         LOG.warning("failed to parse canned manifest %s: %s", manifest_path, err)
+        return {}, {}
+    if not data:
+        LOG.warning("canned manifest empty at %s; ack disabled", manifest_path)
         return {}, {}
 
     sections: dict[str, list[Path]] = {}

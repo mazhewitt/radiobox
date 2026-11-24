@@ -149,6 +149,26 @@ def test_load_canned_manifest_missing_dir_returns_empty(tmp_path, caplog):
     assert any("canned manifest missing" in r.message for r in caplog.records)
 
 
+# spec: wake-word-loop/empty-manifest-returns-503
+@pytest.mark.parametrize("body", [b"", b"\n  # only a comment\n"])
+def test_load_manifest_views_warns_on_empty_manifest(tmp_path, caplog, body):
+    manifest = tmp_path / "manifest.toml"
+    manifest.write_bytes(body)
+    with caplog.at_level(logging.WARNING, logger="radiobox.wakeword"):
+        views = canned._load_manifest_views(tmp_path)
+        sections = canned.load_canned_manifest(tmp_path)
+
+    assert views == ({}, {})
+    assert sections == {}
+    warns = [
+        r for r in caplog.records
+        if r.levelno == logging.WARNING
+        and "empty" in r.getMessage()
+        and str(manifest) in r.getMessage()
+    ]
+    assert len(warns) == 2, f"got {[r.getMessage() for r in caplog.records]}"
+
+
 # --- play_tick ------------------------------------------------------------
 
 

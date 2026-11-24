@@ -1,6 +1,6 @@
 # Five minor defects found while writing the missing tests (lanes run 1)
 
-Status: ready-for-agent (2026-11-23 — five independent units, each specified and offline-verifiable; do one per iteration)
+Status: ready-for-agent (unit 1 landed 2026-11-24; remaining: units 2-5 — was: ready-for-agent (2026-11-23 — five independent units, each specified and offline-verifiable; do one per iteration))
 Priority: low
 Reported: 2026-11-23
 Reporter: claude (test-gap lanes run 1, workflow run `wf_ac7b5470-5d5`; evidence per scenario in `.scratch/spec-traceability/SET-ASIDE.tsv`)
@@ -70,3 +70,11 @@ inline `json!` bodies. Move them to
 that fails when a `/play/chosen` stub is not built from a contract. Tests only.
 
 ## Comments
+
+### 2026-11-24 (scratch-loop, opus-implementer + adversarial-critic) — Unit 1 landed
+
+- Fix: `_load_manifest_views` (`satellite/src/canned.py`) now logs `canned manifest empty at <path>; ack disabled` (WARN, `radiobox.wakeword`) when the parsed manifest is empty and returns `({}, {})`; docstring updated. 503 path and non-empty loading unchanged.
+- Test: `satellite/tests/test_wakeword_canned.py::test_load_manifest_views_warns_on_empty_manifest` (empty file; whitespace+comment file), asserts empty result and exactly two WARNINGs naming the path and "empty". Red before the fix.
+- Mutation: 1 mutation inside the diff, all red.
+- Traceability: tagged `wake-word-loop/empty-manifest-returns-503`; apply + promote --method mutation; baseline updated; SET-ASIDE row removed. Link covers the WARN half only; the 503 half stays covered by `test_play_canned_empty_manifest_returns_503` (no link of its own).
+- Gate: `make test-local` exit 0. No spec or contract changes. Deferred: units 2-5.
