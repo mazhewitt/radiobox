@@ -1,6 +1,6 @@
 # Three minor defects found while writing the missing tests (lanes run 6)
 
-Status: units 2 and 3 landed 2026-11-24; remaining: unit 1 (escalated, needs human decision) — was: unit 2 landed 2026-11-24; remaining: unit 1 (escalated, needs human decision), unit 3 — was: ready-for-human (escalated 2026-11-24, scratch-loop: two attempts failed) — was: ready-for-agent (2026-11-24 — three independent units, each specified and offline-verifiable; do one per iteration)
+Status: ready-for-human (unit 1 only: escalated 2026-11-24, needs a decision between options (a) and (b) in Comments; units 2 and 3 landed 2026-11-24) — was: unit 2 landed 2026-11-24; remaining: unit 1 (escalated, needs human decision), unit 3 — was: ready-for-human (escalated 2026-11-24, scratch-loop: two attempts failed) — was: ready-for-agent (2026-11-24 — three independent units, each specified and offline-verifiable; do one per iteration)
 Priority: low
 Reported: 2026-11-24
 Reporter: claude (test-gap lanes run 6, workflow run `wf_e7439b0a-27d`; evidence per scenario in `.scratch/spec-traceability/SET-ASIDE.tsv`)

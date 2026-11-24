@@ -10,24 +10,24 @@ Since then the test gaps have been closed and the defects mostly fixed.
 
 | | First pass | Now |
 |---|---|---|
-| Scenarios linked to a test | 435 | 1,348 of 1,671, none only claimed |
-| of which at least one test was mutation-tested | 0 | 916 |
+| Scenarios linked to a test | 435 | 1,364 of 1,671, none only claimed |
+| of which at least one test was mutation-tested | 0 | 932 |
 | Unlinked with no reason recorded | 873 (the test gaps) | 0 |
-| Unlinked with a reason | 363 | 323 |
+| Unlinked with a reason | 363 | 307 |
 
-**The 323 unlinked scenarios**, each in exactly one group:
+**The 307 unlinked scenarios**, each in exactly one group:
 
 | Group | Scenarios | Where |
 |---|---|---|
 | Cannot be checked from the repo (deployment, live model, by ear) | 134 | "What is not done", item 4 |
 | Set aside after an attempt: cannot be proven offline | 108 | `SET-ASIDE.tsv` (`partial`, `hardware`) |
-| Set aside after an attempt: an out-trade, ticketed or parked | 26 | `SET-ASIDE.tsv` (`out-trade`) |
+| Set aside after an attempt: an out-trade, ticketed or parked | 10 | `SET-ASIDE.tsv` (`out-trade`) |
 | Parked minor questions from the first pass | 34 | `PARKED.md` |
 | Corrections that were refuted, parked or deferred | 9 | `PARKED.md`, followup 06 |
 | Belong to open changes | 8 | the run files (`in-flight`) |
 | Minor first-pass defects still open or parked | 4 | followups 01 and 20, `PARKED.md` |
 
-`traceability/baseline.txt` holds exactly these 323. `TEST-GAPS.md` is empty
+`traceability/baseline.txt` holds exactly these 307. `TEST-GAPS.md` is empty
 apart from its "Set aside" section.
 
 **How the gaps were closed.** Each missing test was written, checked clause
@@ -52,7 +52,7 @@ all three kinds, so an empty `TEST-GAPS.md` means what it says.
 - 49 more wrong specs, corrected (`runs/lanes-run1-outtrades/` to
   `runs/lanes-run6-outtrades/`). Seven of the 124 earlier corrections were
   themselves wrong or incomplete and were corrected again.
-- 21 defects. Two are fixed on `main`:
+- 21 defects. Two were fixed directly on `main`:
   - Followup 28: the wake-word pause for Spotify was not aimed at the
     Radiobox device. Maz chose on 2026-11-23 to remember the device id from
     the last play and send it with the pause.
@@ -60,15 +60,23 @@ all three kinds, so an empty `TEST-GAPS.md` means what it says.
     schema tell the model to answer "rewind" or "go back a bit" with
     `playback_control` action `seek_relative`, and the tool-call parser had no
     case for it. Fixed in `crates/radiobox-voice/src/seek_action.rs`.
-- The other 19 are ticketed and open: followups 24, 25, 26 (5 units), 27
-  (3), 29, 30 (4), 31 and 32 (3). Two are major in kind:
+- 16 more were fixed by the scratch loop on 2026-11-24 (run
+  `wf_5fb124f1-808`, one commit per unit, each with a failing test first, a
+  critic review and a mutation check): followups 24, 26 (5 units), 27 (3),
+  29, 30 (4) and 32 units 2 and 3. Their 16 scenarios are linked and off
+  `SET-ASIDE.tsv`.
+- 3 are open:
   - Followup 31: a running timer is lost when the orchestrator container
     restarts. `timer.json` is written inside the container, not on a mounted
     volume, and the unit recreates the container on every start. Confirmed on
-    the dev VM. Ready for an agent; it changes deploy configuration.
+    the dev VM. Maz, 2026-11-24: leave it ticketed.
   - Followup 25: a rewind on a live station with no rewind variant reports
     success without rewinding. It is not known whether any station in use
-    can hit it.
+    can hit it. Maz, 2026-11-24: leave it ticketed.
+  - Followup 32 unit 1: `/resolve/candidates` skips the VPN and browser
+    readiness checks. The loop escalated it: the scenarios ask for a 503,
+    and the degraded mode of 2026-08-08 asks for a fall back to tier 1; the
+    route cannot do both. The ticket holds the two options. Needs a decision.
 - 5 parked (`PARKED.md`, the "Lanes run" sections).
 
 **First-pass defects.** Both major ones and 24 of the 26 minor ones are
@@ -93,12 +101,13 @@ workflow tells agents which directories a leg picks up.
 - The lane workspaces were removed; the run records are kept under
   `~/radiobox-lanes`.
 - The six ready-for-agent defect tickets (24, 26, 27, 29, 30, 32) go through
-  the scratch loop.
+  the scratch loop. Done the same day: 16 of 17 units landed, one escalated
+  (followup 32 unit 1).
 
 **Verification.** `make test-local` was green before every commit to `main`.
 The dev VM (`make deploy-vm`, `make test-vm` 10 of 10) was checked after each
-fold-in that touched production code or seams, last at `5b3606f4` (run 4).
-Runs 5 to 8 added tests only. `make test-all` itself is red on `main` at the
+fold-in that touched production code or seams, and again at `531ba218`
+after the scratch loop's 16 fixes. Runs 5 to 8 added tests only. `make test-all` itself is red on `main` at the
 corpus-replay stamp check until `web-query` lands (Maz, 2026-11-22: "leave it
 until web-query lands"). Nothing here is live until the next Pi deploy.
 
