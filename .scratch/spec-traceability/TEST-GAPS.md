@@ -9,210 +9,35 @@ fails on unchanged code means the row was really an out-trade: stop, do not
 bend the test, and send the scenario back to adjudication
 (`01-out-trade-adjudication.md`, Step 4b).
 
-Total: 36 gaps, 0 major. Set aside: 128 (listed at the end).
+Total: 4 gaps, 0 major. Set aside: 134 (listed at the end).
 
-## live-radio (1 gaps, 0 major, of which 0 have no test at all)
+## latency-observability (1 gaps, 0 major, of which 0 have no test at all)
 
-- **minor** `live-radio/removed-laptop-local-playback-target-is-rejected`
-  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
+- **minor** `latency-observability/asr-span-emitted-on-every-listen`
+  - Unproven: not confirmed: check each clause against the claimed tests
   - Implemented at: (not listed: see the reason below)
-  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
-  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: `radiobox play` is a thin HTTP client (main.rs cmd_play -> client::OrchestratorClient::from_env, client.rs:14) that reads only RADIOBOX_ORCHESTRATOR_URL. Only `radiobox server` reads the variable and refuses to start (config.rs:253, Config::from_env). (run `lanes-run6-outtrades`)
+  - Test goes in: (beside the claimed tests; add the missing assertion or a new test)
+  - Why it is a gap, not an out-trade: The link is only claimed. Keep the claimed tests in the links file if they prove their clauses, add what is missing, and list every test: crates/radiobox-orchestrator/tests/asr_span_transcript_len.rs::voice_asr_span_transcript_len_counts_characters_not_bytes (run `ledger`)
 
-## playback (14 gaps, 0 major, of which 0 have no test at all)
+## live-radio (3 gaps, 0 major, of which 0 have no test at all)
 
-- **minor** `playback/back-to-live-while-playing-bbc-live-swaps-from-shim-to-master-url`
-  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
+- **minor** `live-radio/mpv-exits-or-ends-while-paused-inside-a-stall-episode`
+  - Unproven: the episode's 10-minute ceiling is kept (not asserted in the listed test)
   - Implemented at: (not listed: see the reason below)
-  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
-  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: The code does not speak on the MCP back_to_live path, contrary to the scenario's MCP trigger. But the originating change's own tasks.md (7.3) records that the MCP path was wired without the parallel TTS on purpose, the code comment carrying that decision landed in the same commit as the scenario, and the later playback_ops refactor (a2a69509) deliberately preserved the voice-only TTS. The MCP envelope has no confirmation slot (spec.md:1019), so the scenario was never implementable as written for MCP. Every clause holds on the voice path, so the defect is the scenario's trigger, not the code. Grade kept minor: behaviour on the voice path, which users actually hit, matches. (run `run1-core-voice`)
-- **minor** `playback/container-restart-returns-to-bbc-default`
-  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
+  - Test goes in: (beside the claimed tests; add the missing assertion or a new test)
+  - Why it is a gap, not an out-trade: The link is only claimed. Keep the claimed tests in the links file if they prove their clauses, add what is missing, and list every test: resolver/tests/unit/playback-behaviour/rowB-terminal-while-paused-in-episode.test.ts::%s while paused starts no mpv and keeps /state paused; /unpause respawns the same station with the episode kept (run `ledger`)
+- **minor** `live-radio/playing-without-any-playback-time-is-a-stall`
+  - Unproven: feeds the same backoff schedule (spacing of subsequent respawns after a no-playback-time stall)
   - Implemented at: (not listed: see the reason below)
-  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
-  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: The default-provider and routing parts hold, and stop/pause after a restart are resolver calls that do nothing when idle. For bare resume, the code fails explicitly when nothing has played this session. That behaviour predates the scenario and was reaffirmed, with a dedicated test, by a later deliberate fix, so the code is the intended side and the parenthetical is stale. (run `run1-core-voice`)
-- **minor** `playback/next-while-current-provider-is-bbc-returns-a-refusal-envelope-and-speaks`
-  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
+  - Test goes in: (beside the claimed tests; add the missing assertion or a new test)
+  - Why it is a gap, not an out-trade: The link is only claimed. Keep the claimed tests in the links file if they prove their clauses, add what is missing, and list every test: resolver/tests/unit/playback-behaviour/stall.test.ts::treats playing with no playback-time at all for 10 s as a stall (run `ledger`)
+- **minor** `live-radio/rewind-works-while-the-egress-is-not-uk-eligible`
+  - Unproven: the rewind plays rather than failing, and auto-swap / EOF-respawn returning to the WW master
   - Implemented at: (not listed: see the reason below)
-  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
-  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: The scenario is not even consistent with itself: its own envelope literal has no confirmation key, yet it requires a confirmation field on the same MCP envelope. A later archived change states outright that the BBC next MCP refusal carries no confirmation and that the phrase reaches voice callers through SkillOutcome.confirmation, which is what ships (and was validated by ear in skip-volume task 12.7/14.2). Every other clause holds. Only the place the phrase lives is wrong. (run `run1-core-voice`)
-- **minor** `playback/post-seek-with-relative-back-from-live-on-already-shim-playback-is-a-pure-seek`
-  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
-  - Implemented at: (not listed: see the reason below)
-  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
-  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: Code and scenario landed in the same commit, and the code carries a recorded design reason for not using seekable-ranges on the shim: as the scenario describes it, the seekable-ranges pre-check would wrongly refuse rewinds the VOD-shaped shim can serve. The response has had no swapped key from the start, and its consumer treats it as optional. So the code is the intended behaviour and the scenario text is stale. The requirement's prose bullet ('mpv is already on the shim URL') has the same stale seekable-ranges wording and should be fixed in the same edit. Grade stays minor: this is internal wire detail, nothing a listener notices. (run `run1-core-voice`)
-- **minor** `playback/post-seek-with-relative-on-demand-clamps-at-begin-and-signals-clamped-begin`
-  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
-  - Implemented at: (not listed: see the reason below)
-  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
-  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: The behaviour matches the scenario. The only difference is the result wrapper, and the flat shape is the deliberate, contract-pinned design (same evidence as the signed-delta scenario). Spec text is stale. Grade stays minor. (run `run1-core-voice`)
-- **minor** `playback/post-seek-with-relative-on-demand-clamps-at-end-and-signals-clamped-end`
-  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
-  - Implemented at: (not listed: see the reason below)
-  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
-  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: The behaviour matches the scenario. The only difference is the result wrapper, and the flat shape is the deliberate, contract-pinned design (same evidence as the signed-delta scenario). Spec text is stale. Grade stays minor. (run `run1-core-voice`)
-- **minor** `playback/post-seek-with-relative-on-demand-moves-on-demand-position-by-signed-delta`
-  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
-  - Implemented at: (not listed: see the reason below)
-  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
-  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: The arithmetic and the IPC call match the scenario, so only the envelope differs. The flat body was written deliberately in the same commit as the scenario, is consistent with every other /seek scenario in this requirement (absolute, rewind, live_edge are all flat), and a later archived change pinned it in generated contract fixtures under deny_unknown_fields. So the code is the intended shape and the nested result in the scenario is stale design-doc text. The requirement prose bullet for relative_on_demand needs the same fix. Grade stays minor. (run `run1-core-voice`)
-- **minor** `playback/post-seek-with-relative-within-buffer-forward-across-the-live-edge-swaps-to-master`
-  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
-  - Implemented at: (not listed: see the reason below)
-  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
-  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: The behaviour matches the scenario: it swaps to master via the live_edge machinery and reports swapped_to_live. Only the result wrapper differs, and the flat shape is the deliberate, contract-pinned design. Spec text is stale. Grade stays minor. (run `run1-core-voice`)
-- **minor** `playback/post-seek-with-relative-within-buffer-forward-inside-the-buffer-is-a-pure-seek`
-  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
-  - Implemented at: (not listed: see the reason below)
-  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
-  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: The behaviour matches the scenario: a relative forward seek on the shim with no respawn and status seeked. Only the result wrapper differs, and the flat shape is the deliberate, contract-pinned design. Spec text is stale; the open change live-rewind-lands-on-target carries the same nested text in its delta and needs the same fix. Grade stays minor. (run `run1-core-voice`)
-- **minor** `playback/post-seek-with-relative-within-buffer-forward-on-master-url-is-at-live-edge`
-  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
-  - Implemented at: (not listed: see the reason below)
-  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
-  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: The behaviour matches the scenario: no mpv mutation, status at_live_edge. Only the result wrapper differs, and the flat shape is the deliberate, contract-pinned design. Spec text is stale, and the requirement prose bullet for the master URL needs the same fix. Grade stays minor. (run `run1-core-voice`)
-- **minor** `playback/post-seek-with-relative-within-buffer-negative-on-shim-path-reuses-rewind-precheck`
-  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
-  - Implemented at: (not listed: see the reason below)
-  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
-  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: The scenario's own name says the negative path reuses the rewind pre-check, and the code does reuse it. But the rewind pre-check had already moved to time-pos, for a recorded reason, before this scenario was written. The same commit that wrote the scenario chose the flat { status: seeked, rewound_s } result, consistent with the contract-pinned flat /seek wire. So the code is the intended behaviour and the scenario describes it wrongly. The requirement prose ('mpv is on the shim URL: the resolver SHALL read demuxer-cache-state.seekable-ranges') needs the same correction. Grade stays minor. (run `run1-core-voice`)
-- **minor** `playback/previous-while-current-provider-is-bbc-returns-a-refusal-envelope-and-speaks`
-  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
-  - Implemented at: (not listed: see the reason below)
-  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
-  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: Same as next: the envelope part holds, and the spoken phrase is delivered only on the voice path. A later recorded spec decision says the MCP envelope has no confirmation slot. The spec is stale about where the speech happens, not about whether it happens. (run `run1-core-voice`)
-- **minor** `playback/resolver-volume-failure-surfaces-as-ok-false-with-spoken-error`
-  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
-  - Implemented at: (not listed: see the reason below)
-  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
-  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: The requirement says the volume_set error path matches 'the existing volume_up / volume_down resolver-error path'. On MCP that path is, and always was, kind playback_failed with the 'resolver_volume_failed:' message prefix and no TTS. That convention is deliberate (code comments, and the 2026-05-17 design decision accepting the MCP/voice divergence). The error-kind enum has never had a resolver_volume_failed member, so the literal kind in the scenario was never produced on any path. The spoken error does exist, on the voice path. The code is the intended behaviour; the scenario conflated the message prefix with the kind and put the voice-path TTS on the MCP envelope. (The requirement prose at spec.md:956 has the same wording and should be corrected alongside.) (run `run1-core-voice`)
-- **minor** `playback/seek-relative-60-while-a-spotify-track-plays-at-90s`
-  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
-  - Implemented at: (not listed: see the reason below)
-  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
-  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: The code reads the Spotify position from /v1/me/player/currently-playing rather than /v1/me/player. The archived change's own task 6.1 records this as a deliberate choice made during apply (reuse the existing currently_playing client), so the code is the intended behaviour and the scenario's endpoint name is stale. The computed seek (PUT position_ms=30000 with the librespot device_id) and the spoken 'rewound 1 minute' match. (run `run1-core-voice`)
+  - Test goes in: (beside the claimed tests; add the missing assertion or a new test)
+  - Why it is a gap, not an out-trade: The link is only claimed. Keep the claimed tests in the links file if they prove their clauses, add what is missing, and list every test: resolver/tests/unit/liveShim.test.ts::fetches the master and the derived rewind variant from the WW base when feed=ww; resolver/tests/unit/liveShim.test.ts::returns the WW master URL for a shim ref carrying ?feed=ww; resolver/tests/unit/playback-behaviour/liveShim.test.ts::from a WW shim: back onto the WW master (run `ledger`)
 
-## resolver-packaging (6 gaps, 0 major, of which 0 have no test at all)
-
-- **minor** `resolver-packaging/bundled-mpv-version-is-documented`
-  - Unproven: the whole scenario (no test found). Never assessed: the scenario is in no run file (added or renamed after the passes)
-  - Implemented at: (not listed: see the reason below)
-  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
-  - Why it is a gap, not an out-trade: Not assessed. Find the code from the scenario text; if an honest test is red on unchanged code, it is an out-trade. (run `none`)
-- **minor** `resolver-packaging/image-build-is-skipped-if-the-tagged-image-archive-already-exists-locally`
-  - Unproven: the whole scenario (no test found). Never assessed: the scenario is in no run file (added or renamed after the passes)
-  - Implemented at: (not listed: see the reason below)
-  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
-  - Why it is a gap, not an out-trade: Not assessed. Find the code from the scenario text; if an honest test is red on unchanged code, it is an out-trade. (run `none`)
-- **minor** `resolver-packaging/image-is-built-and-loaded-on-the-guest`
-  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
-  - Implemented at: (not listed: see the reason below)
-  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
-  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: The code's SHA-based tag is the result of a recorded, archived decision (2026-05-12-pi-deploy-per-service-tags) whose requirement now lives in the pi-deployment spec and explicitly covers the resolver. The dated tag and the ssh pipe describe the pre-Ansible push-resolver.sh flow, which 538dbfcd retired. The resolver-packaging scenario was never updated, so the spec is stale. (run `run4-keepalive-and-infra-a`)
-- **minor** `resolver-packaging/no-legacy-vm-service-quadlet-or-image-is-deployed`
-  - Unproven: the whole scenario (no test found). Never assessed: the scenario is in no run file (added or renamed after the passes)
-  - Implemented at: (not listed: see the reason below)
-  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
-  - Why it is a gap, not an out-trade: Not assessed. Find the code from the scenario text; if an honest test is red on unchanged code, it is an out-trade. (run `none`)
-- **minor** `resolver-packaging/provisioner-falls-back-to-null-on-guests-without-alsa`
-  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
-  - Implemented at: (not listed: see the reason below)
-  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
-  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: The null fallback still exists. Since the deliberate pipewire-airplay-zones change, though, it applies only on hosts with PipeWire disabled, and the code checks controlC0 rather than any controlC*. The scenario's examples (vz Lima, legacy SSH target) were removed by remove-lima-provider. The code follows a newer recorded decision, so the spec is stale. The name is still true for the guests it now covers, so it is kept. Grade kept at minor. (run `run4-keepalive-and-infra-a`)
-- **minor** `resolver-packaging/provisioner-writes-the-audio-out-env-on-the-dev-vm`
-  - Unproven: the whole scenario (no test found). Never assessed: the scenario is in no run file (added or renamed after the passes)
-  - Implemented at: (not listed: see the reason below)
-  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
-  - Why it is a gap, not an out-trade: Not assessed. Find the code from the scenario text; if an honest test is red on unchanged code, it is an out-trade. (run `none`)
-
-## spotify-degraded-stop (1 gaps, 0 major, of which 0 have no test at all)
-
-- **minor** `spotify-degraded-stop/degraded-stop-force-stops-the-speaker`
-  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
-  - Implemented at: (not listed: see the reason below)
-  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
-  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: The code does not attempt the pause PUT when the client is already Degraded; it signals force-stop from the pre-flight guard. This is a deliberate, recorded decision: the change's own design.md carries an apply-time refinement explaining the hook point moved to the pre-flight guard because the guard already short-circuits before any Web API call, and the implementing commit states the same. The scenario's 'attempts PUT ... which returns Degraded' step reflects the pre-refinement D3 wording and was never true of the shipped code. All observable outcomes (sentinel, librespot restart, spoken confirmation) match. Grade kept minor: only the internal mechanism step differs. (run `run3-remaining-user-facing`)
-
-## voice-timers (8 gaps, 0 major, of which 0 have no test at all)
-
-- **minor** `voice-timers/cancel-an-active-timer`
-  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
-  - Implemented at: (not listed: see the reason below)
-  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
-  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: The scenario's envelope clause describes the pre-July-8 design in which the WAV filename was returned in the result JSON. Commit 26d2b446 deliberately removed that field because nothing ever played it (recorded bug .scratch/timer-improvements/01, fixed), and moved the ack onto the confirmation seam, which now dispatches the bare canned id to the satellite. The audible behaviour the scenario was meant to guarantee now holds; only the stale envelope wording is wrong. Grade kept minor (user-audible behaviour matches). (run `run3-remaining-user-facing`)
-- **minor** `voice-timers/extend-an-active-timer`
-  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
-  - Implemented at: (not listed: see the reason below)
-  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
-  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: The scenario's envelope clause describes the pre-July-8 design in which the WAV filename was returned in the result JSON. Commit 26d2b446 deliberately removed that field because nothing ever played it (recorded bug .scratch/timer-improvements/01, fixed), and moved the ack onto the confirmation seam, which now dispatches the bare canned id to the satellite. The audible behaviour the scenario was meant to guarantee now holds; only the stale envelope wording is wrong. Grade kept minor (user-audible behaviour matches). (run `run3-remaining-user-facing`)
-- **minor** `voice-timers/panic-verb-during-chime-and-radio`
-  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
-  - Implemented at: (not listed: see the reason below)
-  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
-  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: The scenario's envelope clause describes the pre-July-8 design in which the WAV filename was returned in the result JSON. Commit 26d2b446 deliberately removed that field because nothing ever played it (recorded bug .scratch/timer-improvements/01, fixed), and moved the ack onto the confirmation seam, which now dispatches the bare canned id to the satellite; commit 26d2b446 names stop_everything explicitly. The audible behaviour the scenario was meant to guarantee now holds; only the stale envelope wording is wrong. Grade kept minor (user-audible behaviour matches). Note: the open multi-timer-fire-pipeline delta repeats the stale clause and should be corrected alongside. (run `run3-remaining-user-facing`)
-- **minor** `voice-timers/pause-an-active-timer`
-  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
-  - Implemented at: (not listed: see the reason below)
-  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
-  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: The scenario's envelope clause describes the pre-July-8 design in which the WAV filename was returned in the result JSON. Commit 26d2b446 deliberately removed that field because nothing ever played it (recorded bug .scratch/timer-improvements/01, fixed), and moved the ack onto the confirmation seam, which now dispatches the bare canned id to the satellite. The audible behaviour the scenario was meant to guarantee now holds; only the stale envelope wording is wrong. Grade kept minor (user-audible behaviour matches). (run `run3-remaining-user-facing`)
-- **minor** `voice-timers/query-remaining-time`
-  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
-  - Implemented at: (not listed: see the reason below)
-  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
-  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: The scenario names tts_fallback_phrase, canned_ack: null and maybe_speak_tts_fallback, all of which commit 26d2b446 deliberately deleted (its message: 'Deleted maybe_speak_tts_fallback (the dead reader) and its callers'; 'dead canned_ack / tts_fallback_phrase envelope fields removed'). The query phrase is now an Ack::Speak routed through the confirmation seam to Piper, which delivers the same audible outcome the scenario intended (Piper, not a canned WAV). Spec is stale; grade kept minor. (run `run3-remaining-user-facing`)
-- **minor** `voice-timers/resume-a-paused-timer`
-  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
-  - Implemented at: (not listed: see the reason below)
-  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
-  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: The scenario's envelope clause describes the pre-July-8 design in which the WAV filename was returned in the result JSON. Commit 26d2b446 deliberately removed that field because nothing ever played it (recorded bug .scratch/timer-improvements/01, fixed), and moved the ack onto the confirmation seam, which now dispatches the bare canned id to the satellite. The audible behaviour the scenario was meant to guarantee now holds; only the stale envelope wording is wrong. Grade kept minor (user-audible behaviour matches). (run `run3-remaining-user-facing`)
-- **minor** `voice-timers/second-timer-adds-instead-of-replacing`
-  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
-  - Implemented at: (not listed: see the reason below)
-  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
-  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: The scenario's envelope clause describes the pre-July-8 design in which the WAV filename was returned in the result JSON. Commit 26d2b446 deliberately removed that field because nothing ever played it (recorded bug .scratch/timer-improvements/01, fixed), and moved the ack onto the confirmation seam, which now dispatches the bare canned id to the satellite. The audible behaviour the scenario was meant to guarantee now holds; only the stale envelope wording is wrong. Grade kept minor (user-audible behaviour matches). (run `run3-remaining-user-facing`)
-- **minor** `voice-timers/set-a-10-minute-timer-from-voice`
-  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
-  - Implemented at: (not listed: see the reason below)
-  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
-  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: The scenario's envelope clause describes the pre-July-8 design in which the WAV filename was returned in the result JSON. Commit 26d2b446 deliberately removed that field because nothing ever played it (recorded bug .scratch/timer-improvements/01, fixed), and moved the ack onto the confirmation seam, which now dispatches the bare canned id to the satellite. The audible behaviour the scenario was meant to guarantee now holds; only the stale envelope wording is wrong. Grade kept minor (user-audible behaviour matches). (run `run3-remaining-user-facing`)
-
-## wake-word-loop (2 gaps, 0 major, of which 0 have no test at all)
-
-- **minor** `wake-word-loop/first-window-no-speech-posts-cancel-when-late-boop-is-suppressed`
-  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
-  - Implemented at: (not listed: see the reason below)
-  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
-  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: The missing-boop half of the scenario holds: alsa mode with no boop gives GIVE_UP with cancel_listen and no second window. The fixture half was never consistent with the spec. The parent requirement only asks for a cancel after a /listening/start, and the sibling fixture scenario says fixture mode never sends /listening/start. The commit that introduced the scenario built the gate alsa-only on purpose, and a dedicated test pins that fixture mode does not cancel. Grade stays minor because fixture mode is a test harness. (run `run1-core-voice`)
-- **minor** `wake-word-loop/live-mode-wake-stop-pauses-captures-plays-tick-defers-ack-gets-cancelled-by-canned-stop-does-not-unpause`
-  - Unproven: the whole scenario (no test found). Never assessed: the scenario is in no run file (added or renamed after the passes)
-  - Implemented at: (not listed: see the reason below)
-  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
-  - Why it is a gap, not an out-trade: Not assessed. Find the code from the scenario text; if an honest test is red on unchanged code, it is an out-trade. (run `none`)
-
-## wakeword-packaging (4 gaps, 0 major, of which 0 have no test at all)
-
-- **minor** `wakeword-packaging/aliased-capture-device-opens-cleanly-inside-the-container`
-  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
-  - Implemented at: (not listed: see the reason below)
-  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
-  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: The C50 alias was removed by deliberate commits that followed an archived hardware-swap change; the spec predates both and was never updated (the swap change's delta targeted wake-word-loop only). The behaviour the scenario protects (an aliased device enumerated by PortAudio and opened without ValueError) still applies to the current aliases, so the scenario is corrected to the shipped alias rather than removed. The name remains true. The parent requirement prose (hw_C50/plug_C50 examples) is equally stale. (run `run5-infra-b`)
-- **minor** `wakeword-packaging/canned-cue-directory-constant-is-importable-for-tests`
-  - Unproven: the whole scenario (no test found). Never assessed: the scenario is in no run file (added or renamed after the passes)
-  - Implemented at: (not listed: see the reason below)
-  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
-  - Why it is a gap, not an out-trade: Not assessed. Find the code from the scenario text; if an honest test is red on unchanged code, it is an out-trade. (run `none`)
-- **minor** `wakeword-packaging/earcon-asset-is-present-in-the-built-container-image-at-the-runtime-path`
-  - Unproven: the whole scenario (no test found). Corrected scenario: no test has been checked against the corrected text
-  - Implemented at: (not listed: see the reason below)
-  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
-  - Why it is a gap, not an out-trade: The spec text was corrected to match the code. The adjudicator's reasoning, which names the code: The /opt/radiobox/assets path belonged to the retired wake earcon; deliberate later changes (f65048ca, add-wake-boop-cue) moved the boop into the canned-cue set shipped at /opt/radiobox/canned/, which the current wake-word-loop spec already requires. The scenario's path and audio format were never updated. The name ('earcon asset ... at the runtime path') remains true of the boop cue, so it is kept; the WAV-format clause is corrected to what is committed rather than asserting a sample rate. (run `run5-infra-b`)
-- **minor** `wakeword-packaging/no-earcon-plays-on-wake-detection`
-  - Unproven: the whole scenario (no test found). Never assessed: the scenario is in no run file (added or renamed after the passes)
-  - Implemented at: (not listed: see the reason below)
-  - Test goes in: (not assessed: a dedicated test file named for the behaviour)
-  - Why it is a gap, not an out-trade: Not assessed. Find the code from the scenario text; if an honest test is red on unchanged code, it is an out-trade. (run `none`)
-
-## Set aside (128)
+## Set aside (134)
 
 Not work for the test-gap loop. `out-trade`: an honest test is red on the
 current code. `hardware`: needs real hardware, a live service or a live
@@ -283,7 +108,10 @@ model. `partial`: some clauses cannot be asserted offline.
 - `playback/now-playing-still-speaks-when-spotify-is-idle` (out-trade, 2026-11-23): Minor defect, ticketed: followups/26 unit 3. The spec says the idle voice turn issues a TTS request with "Nothing is playing.". The code does not: when Spotify returns 204, or 200 with item:null, dispatch_spotify_now_playing (crates/radiobox-orchestrator/src/skills/now_playing.rs:174-183) speaks now_playing_confirmation_text(result) (now_playing.rs:290-305), which gives "Playback is idle". The test observed Piper receive ["Playback is idle"]. "Nothing is playing." is spoken only on the error/degraded path (now_playing.rs:159-162, attach_idle_confirmation at :266). The other clauses held: state idle, source spotify, result.tts populated. (run 1, unit A041)
 - `playback/voice-restart-on-bbc-live-and-mcp-restart-on-bbc-live-share-the-schedule-cache-lookup` (partial, 2026-11-23): The AND clause 'the schedule-cache write (on a miss) happens exactly once per call' requires the resolver's GET /schedules/<station>/<date> to return a schedule body (crates/radiobox-orchestrator/src/playback_ops/restart.rs:129-133). No contracts/resolver/schedules case exists (resolver/tests/contract/routes.contract.test.ts:77 mocks schedules.js). This unit may neither hand-type a resolver body nor add a contract case. Once a `schedules/<case>` contract is generated on the resolver side, the clause can be proven by serving it with expect(1) and running MCP and then voice restart against one … (run 1, unit A015)
 - `podcasts/play-a-non-curated-brand-via-the-merged-path` (partial, 2026-11-23): The clause 'the orchestrator's ranker selects the correct candidate' is a decision made by a live model (the Kev-4B or Gemma ranker) in the orchestrator, after resolver/src/mergedSearch.ts:600 (merge plus the RSS HEAD probe that promotes brands to tier1 at :482) and before the candidate's source drives the cascade (resolver/src/resolver/cascade.ts:162). One offline test cannot assert the ranker's choice and the whole voice/CLI flow across both services. The resolver-side clauses (merged path runs, the probe promotes a brand to tier1, cascade by carried source) are already partly covered by existing mergedSearch tests.
+- `resolver-packaging/image-is-built-and-loaded-on-the-guest` (partial, 2026-11-24): The build, save, copy and load clauses can be read from deploy/ansible/roles/image_delivery/tasks/main.yml:218-239,426-434 and handlers/main.yml. The AND clause, `podman image exists localhost/radiobox-resolver:<tag>` returning 0 on the guest, is a runtime fact. The load handler has failed_when: false (handlers/main.yml:47), so a failed load would go unnoticed. Only the guest probe at roles/verification/tasks/main.yml:593 or a real guest run can prove this clause.
+- `resolver-packaging/no-legacy-vm-service-quadlet-or-image-is-deployed` (partial, 2026-11-24): The THEN clause can be checked offline: no vm-service Quadlet or image is named anywhere in deploy/ansible. The AND clause, that the guest runs exactly one resolver container, needs a `podman ps` on the guest. Checking the repo's Quadlet templates cannot see orphan or stale containers.
 - `resolver-packaging/operator-can-override-the-audio-out-knob` (out-trade, 2026-11-23): Parked (PARKED.md, lanes run 3). alsa gives --ao=alsa, but for null the resolver spawns no mpv at all (resolver/src/spawnPlayback.ts:314-330), so there is no --ao=null, and /play then answers state error because the first-playing gate never sees playback-time advance (firstPlaying.ts:74-78). No host is configured with null today.
+- `resolver-packaging/provisioner-falls-back-to-null-on-guests-without-alsa` (partial, 2026-11-24): The null value can be evaluated offline from env_rendering's _radiobox_audio_out set_fact. The AND clause, that the resolver container still starts successfully, needs a real guest with no /dev/snd/controlC0 running the Quadlet.
 - `resolver-packaging/resolver-container-starts-even-when-host-has-no-dev-snd` (partial, 2026-11-23): The provisioner conditionalises the directive (deploy/ansible/roles/image_delivery/tasks/main.yml:163-171 stats /dev/snd/controlC0 and emits '# AddDevice omitted' in radiobox-resolver.container.j2:32). That can be asserted offline, but the clause 'the resolver container starts successfully' needs Podman on a real host with no /dev/snd. The clause 'mpv operates correctly with RADIOBOX_AUDIO_OUT=null' hits the same behaviour as the out-trade above: on null, mpv is never spawned (spawnPlayback.ts:314-330).
 - `skill-routing/a-picker-advertised-skill-missing-from-the-aggregator-panics-at-boot` (partial, 2026-11-23): The panic clauses can be checked offline: SkillRegistry::build panics naming the skill id and the aggregator-safety-net invariant (crates/radiobox-orchestrator/src/skills/registry.rs:132). The clause 'the orchestrator process does not begin serving HTTP' can't be. The registry is built in ServerState::new_with_lights (src/server.rs:634-669) from a hard-coded list of skills, including the real WeatherSkill with its static manifest. run_server (src/server.rs:827) then binds the listener at :895. No seam lets a test inject a misconfigured weather manifest into the real boot path, so observing that the server never serves would need a change to production code. Because one clause can't be asserted, I added no test for this scenario.
 - `speaker-warmup/timer-chime-after-idle-is-heard-from-its-onset` (hardware, 2026-11-23): The AND clause 'the chime is audible from its first cycle' depends on the A10 amplifier's input gate opening, which only shows on real hardware (TEST-GAPS.md: 'first-cycle audibility is hardware'). The lead-in itself is offline-testable: satellite/src/http_server.py:99 passes cfg.warmup_enabled to chime_control.play_chime_blocking; satellite/src/chime_control.py:35 (pw-play path) and satellite/src/chime.py:131-137 (sounddevice path) prepend _warmup_lead_in_pcm. Whether the first cycle is heard can't be asserted offline.
@@ -330,12 +158,15 @@ model. `partial`: some clauses cannot be asserted offline.
 - `wake-word-loop/epoch-dispatch-is-additive-to-the-existing-contract` (partial, 2026-11-23): The satellite clause is proven by test_epoch_field_is_additive_to_the_dispatch_contract: legacy fields are unchanged and the request is byte-identical apart from the epoch part (mutation red). The orchestrator clause, 'standard voice pipeline runs exactly as it does today', is only checked by comparing outcomes in wake_dispatch_plays_radio_4_identically_with_or_without_the_epoch. A mutation in crates/radiobox-orchestrator/src/http/listen/ingest.rs (the epoch arm near line 62) that rewrote source to 'cli' whenever an epoch is present stayed GREEN, because with a stub LLM both sources still … (run 1, unit A031)
 - `wake-word-loop/fixture-mode-produces-a-deterministic-round-trip` (partial, 2026-11-23): The first clause, 'OpenWakeWord detects the wake word in the fixture stream', needs the real hey_jarvis model. This venv has no bundled OWW models and no tflite runtime: Model(wakeword_models=['hey_jarvis']) raises ValueError offline. Every offline test fakes the detector (detect_loop.Model is monkeypatched). The capture and the POST with source=wakeword are asserted in test_wake_dispatch_posts_wav_with_source_wakeword_and_capture_metadata. (run 1, unit A031)
 - `wake-word-loop/fixture-mode-skips-listening-start-and-dispatches-with-tick-attempt` (partial, 2026-11-24): THEN 'OpenWakeWord detects the wake word in the fixture stream' (openspec/specs/wake-word-loop/spec.md:67) needs the real openwakeword Model (satellite/src/detect_loop.py:14,183). The local satellite venv has no wake models: they are fetched only during the image build (satellite/Containerfile:42 download_models(['hey_jarvis_v0.1'])). Model(wakeword_models=['hey_jarvis']) raises 'Tried to import the tflite runtime ... not found' offline. The other clauses can be asserted offline with a stubbed model, by driving detect_loop.run_loop in fixture mode: no /listening/start POST, no pre-capture cue, tick attempted plus deferred ack at ack_grace_ms before /listen, and /listen sent with source=wakeword and the fixture bytes. The earlier attempt's test passed on all of those. The detection clause needs the deployed image (e.g. the VM leg of test-all) or downloaded models.
+- `wake-word-loop/live-mode-wake-stop-pauses-captures-plays-tick-defers-ack-gets-cancelled-by-canned-stop-does-not-unpause` (hardware, 2026-11-24): openspec/specs/wake-word-loop/spec.md:115-131 needs several things an offline test does not have: playback started through the deployed voice path, a live resolver /state, the alsa wakeword service fed by a live mic or ALSA loopback, a real ASR transcript that resolves to Playback(Stop), and logs from the deployed orchestrator and wakeword together (/listen source=wakeword, /play-canned/stopped, ack.cancelled_by_result, no /unpause). This is an end-to-end check on the deployed VM, so no offline test can assert every clause.
 - `wake-word-loop/orchestrator-unreachable-is-reported-as-degradation-not-process-failure` (out-trade, 2026-11-24): Minor defect, ticketed: followups/30 unit 3. /health returns 200 with orchestrator.reachable false, running and audio_loop_alive, but no reason or other diagnostic for the unreachable case (satellite/src/health.py sets reason only for a stalled audio loop).
 - `wake-word-loop/persistently-unrecoverable-fault-backs-off-instead-of-thrashing` (out-trade, 2026-11-23): Parked: PARKED.md. The spec (openspec/specs/wake-word-loop/spec.md:749-753) says that when the capture device is absent, the unit backs off after a bounded burst and settles in a failed state. The code does not do this. With the device absent the container does not crash: detect_loop.py:250-256 arms the liveness clock and then blocks in alsa_frames' reopen loop. /health turns 503 only after FREEZE_THRESHOLD_MS=30000 (satellite/src/health.py:24). Then two failing probes are needed, at HealthInterval=15s with HealthRetries=2 (radiobox-wakeword.container.j2:78-79), plus RestartSec=5s (j2:89). Each restart cycle … (run 1, unit A094)
 - `wake-word-loop/result-arrives-after-deferred-ack-has-started-playing` (out-trade, 2026-11-24): Minor defect, ticketed: followups/30 unit 2. The ack is not stopped and the log line is written, but the result is not held until the ack ends: play_canned_by_id starts a new thread at once (satellite/src/canned.py:185-191) and nothing serialises it against the ack, so the two overlap.
 - `wake-word-loop/sustained-unhealthy-health-triggers-a-container-restart` (hardware, 2026-11-23): The AND clause says that after the restart the audio capture loop resumes and /health returns 200 with audio_loop_alive=true. Proving that needs a live podman/systemd host and a real capture device; the recovery part is today covered only by verify-pi. Offline, a test can only show the config (HealthCmd, HealthRetries=2, HealthOnFailure=kill, Restart=on-failure at j2:77-88), not the restart or the recovery. (run 1, unit A094)
 - `wake-word-loop/wav-file-cli-works-with-wakeword-service-running` (partial, 2026-11-23): The WHEN needs radiobox-wakeword.service active, and the AND needs 'the wakeword service is unaffected'. Both concern a separate live satellite process, which no offline test can set up or observe. Only the source=cli normalisation (crates/radiobox-orchestrator/src/http/listen/ingest.rs:76 for a multipart with no source field, client.rs:63) can be asserted offline, which leaves two of the four clauses unproven. (run 1, unit A091)
+- `wakeword-packaging/aliased-capture-device-opens-cleanly-inside-the-container` (hardware, 2026-11-24): The WHEN needs the wakeword container started with /dev/snd mounted under the audio GID and a real USB capture card (XVF3800 via PipeWire kitchen_capture, or plug_XVF3800). The THEN clauses are PortAudio enumeration inside the container and openwakeword opening the stream, and both need the real ALSA/PipeWire device. They cannot be asserted offline.
 - `wakeword-packaging/alsa-config-is-present-in-the-built-image` (partial, 2026-11-24): The WHEN says the wakeword image is built and inspected at runtime. The THEN needs `test -f /etc/asound.conf` to exit 0 inside the container, and the last AND needs `arecord -L` inside the container to list default and a hw: entry. Both need a podman build and run, which make test-local does not do. Offline, a test can only check the inputs: satellite/Containerfile:19 `COPY satellite/etc/asound.conf /etc/asound.conf` and satellite/etc/asound.conf:27-30 `pcm.!default { type plug; slave.pcm "hw:0,0" }`. That covers only the pcm.default clause. This matches the existing set-aside for tts-packaging/alsa-config-is-present-in-the-built-image. To prove it fully, add an in-container check to verify-pi or a podman build-and-run test.
+- `wakeword-packaging/earcon-asset-is-present-in-the-built-container-image-at-the-runtime-path` (partial, 2026-11-24): WHEN 'the wakeword container image is built and inspected at runtime' and THEN 'test -f /opt/radiobox/canned/boop.wav inside the container exits 0' need a built image and a container run. Nothing offline in make test-local does that, and the deploy/ansible verify playbooks do not check canned assets. The source-tree clauses are checked statically by test_boop_cue_ships_at_canned_runtime_path_as_small_mono_pcm_wav, which is kept unlinked: satellite/Containerfile:27 has `COPY sounds/canned/ /opt/radiobox/canned/`, the manifest has boop under [cues], and boop.wav is mono 16-bit PCM under 32 KiB. To prove the scenario, add an in-image check to the VM gate, e.g. `podman run --rm --entrypoint test <wakeword image> -f /opt/radiobox/canned/boop.wav` plus a read of the manifest inside the container.
 - `waste-collection-schedule/current-year-yaml-missing` (partial, 2026-11-24): The THEN clause 'log a startup warning naming the missing file' comes from the tracing::warn! inline in server boot (crates/radiobox-orchestrator/src/server.rs:605). Seeing it in a test would mean starting the whole server in a year with no embedded YAML, so it can't be checked offline. The other clauses are already covered: municipal queries reply with no_schedule_prose (format.rs:155), and Mr. Green is registered separately from the YAML.
 - `waste-collection-schedule/mr-green-outbound-path-bypasses-gluetun` (partial, 2026-11-23): The scenario says the call uses the Podman container's default outbound network, not the gluetun route. In code, crates/radiobox-orchestrator/src/skills/mr_green_loader.rs builds a plain reqwest client with no proxy, and server.rs:622 wires it in. Which network the container actually uses is set in the deployment Quadlet, so it can only be confirmed in the deployed container, not in an offline test. (run 1, unit A103)
 - `weather-forecast/open-meteo-5xx-is-treated-as-fetch-failure` (out-trade, 2026-11-24): Minor defect, ticketed: followups/30 unit 1. The error template is spoken, but the activation record says outcome success with no state or error (activations.rs:200-260; skills/weather/dispatch.rs:126-140 returns Ok). fetch_failed appears only in the HTTP result.

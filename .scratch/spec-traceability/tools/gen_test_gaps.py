@@ -21,8 +21,12 @@ found to be in no list):
 - **never assessed**: the scenario is in no run file at all (added or renamed
   after the passes).
 
-Both are graded minor without having been graded: the grade here only orders
-the list.
+- **claimed**: every ledger row of the scenario is still `claimed`: a link was
+  written but an audit found a clause unasserted, or nobody confirmed it. The
+  tests named in the ledger stay; the gap is the unasserted clause.
+
+All three are graded minor without having been graded: the grade here only
+orders the list.
 
 Scenarios listed in SET-ASIDE.tsv (scenario id, kind, date, why; tab-separated)
 are left out of the work list and shown in a closing "Set aside" section: an
@@ -107,6 +111,31 @@ def extra_gaps(scenarios, linked, set_aside, gaps):
     return out
 
 
+def claimed_gaps(scenarios, set_aside):
+    """Scenarios whose ledger rows are all still `claimed` (see the docstring)."""
+    by_sid = collections.defaultdict(list)
+    for r in core.read_ledger(ROOT):
+        by_sid[r.scenario_id].append(r)
+    why = {}
+    for path in sorted((HERE / "runs").glob("*/audit-claimed.json")):
+        for row in json.loads(path.read_text()).get("rows", []):
+            if not row.get("confirmed"):
+                why[row["scenario_id"]] = row.get("unproven") or row.get("reason", "")
+    out = {}
+    for sid, rows in by_sid.items():
+        if sid not in scenarios or sid in set_aside or any(r.status != "claimed" for r in rows):
+            continue
+        tests = "; ".join(r.proof.removeprefix("test:") for r in rows)
+        out[sid] = ("ledger", {
+            "grade": "minor", "_untested": False, "code": [],
+            "unproven": why.get(sid) or "not confirmed: check each clause against the claimed tests",
+            "test_surface": "(beside the claimed tests; add the missing assertion or a new test)",
+            "reason": "The link is only claimed. Keep the claimed tests in the links file if they "
+                      "prove their clauses, add what is missing, and list every test: " + tests,
+        })
+    return out
+
+
 def main():
     scenarios = core.scenario_index(core.load_specs(ROOT))
     linked = {r.scenario_id for r in core.read_ledger(ROOT)}
@@ -127,6 +156,7 @@ def main():
             gaps[sid] = (run, row)
 
     gaps.update(extra_gaps(scenarios, linked, set_aside, gaps))
+    gaps.update(claimed_gaps(scenarios, set_aside))
 
     by_cap = collections.defaultdict(list)
     for sid, (run, row) in gaps.items():
