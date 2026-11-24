@@ -422,11 +422,21 @@ impl Conversation {
             s.counter += 1;
             let token = s.counter;
             s.current = Some(token);
-            if matches!(s.intent, PlaybackIntent::Playing) {
-                s.intent = PlaybackIntent::ListenDucked {
-                    prior: PriorState { provider },
-                    token,
-                };
+            match s.intent {
+                PlaybackIntent::Playing => {
+                    s.intent = PlaybackIntent::ListenDucked {
+                        prior: PriorState { provider },
+                        token,
+                    };
+                }
+                // A superseding wake inherits the owed resume: re-key the
+                // duck to the new window (keeping `prior`) so its
+                // end-of-listen CAS writes `Playing`. The stale token's
+                // closes bail on `current` (invariants 3–4).
+                PlaybackIntent::ListenDucked { prior, .. } => {
+                    s.intent = PlaybackIntent::ListenDucked { prior, token };
+                }
+                _ => {}
             }
             token
         };

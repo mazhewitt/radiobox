@@ -768,3 +768,151 @@ async fn watchdog_defers_while_resolving_then_reaps_once_resolved_without_window
         "once the turn has Resolved with no window, the watchdog must end the listen"
     );
 }
+
+// --- duck restore across follow-up close paths (reply, expiry, supersede) ---
+
+/// A short-watchdog `Conversation` whose `ServerState` is live (not dry-run)
+/// and points the resolver at a wiremock stub, so every `/unpause` the
+/// end-of-listen sends is counted. Provider stays BBC (the default), so the
+/// restore goes through the resolver rather than the Spotify client.
+async fn make_counting_duck(
+    watchdog_ms: u64,
+) -> (Arc<Conversation>, Arc<ServerState>, wiremock::MockServer) {
+    use wiremock::matchers::{method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+    let server = MockServer::start().await;
+    // The body is never parsed for the count; a parse warning is harmless.
+    Mock::given(method("POST"))
+        .and(path("/unpause"))
+        .respond_with(ResponseTemplate::new(200))
+        .mount(&server)
+        .await;
+    let mut cfg = (*test_config()).clone();
+    cfg.resolver_url = server.uri();
+    cfg.dry_run = false;
+    let cfg = Arc::new(cfg);
+    let sat_client = Arc::new(
+        crate::satellite_client::SatelliteClient::with_base_url(cfg.satellite_url.clone())
+            .expect("build satellite client"),
+    );
+    let chime = Arc::new(ChimeCoordinator::new(cfg.clone(), sat_client));
+    let conv = Conversation::new(chime, watchdog_ms);
+    let state = ServerState::new((*cfg).clone()).expect("server state");
+    (conv, state, server)
+}
+
+async fn unpause_count(server: &wiremock::MockServer) -> usize {
+    server
+        .received_requests()
+        .await
+        .unwrap_or_default()
+        .iter()
+        .filter(|r| r.url.path() == "/unpause")
+        .count()
+}
+
+/// Poll (bounded, no fixed sleep) until `/unpause` has been seen `n` times
+/// and the intent is `Playing`; returns the final (count, intent).
+async fn await_restore(
+    conv: &Arc<Conversation>,
+    server: &wiremock::MockServer,
+) -> (usize, PlaybackIntent) {
+    let _ = tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            if unpause_count(server).await >= 1
+                && conv.intent().await == PlaybackIntent::Playing
+                && conv.current().await.is_none()
+            {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await;
+    (unpause_count(server).await, conv.intent().await)
+}
+
+// spec: audio-duck-on-wake/duck-is-restored-once-when-the-follow-up-closes
+#[tokio::test]
+async fn duck_is_restored_once_when_the_follow_up_closes() {
+    // (1) resolved reply closes the window.
+    {
+        let (conv, state, server) = make_counting_duck(60_000).await;
+        conv.note_provider_playing(Provider::Bbc).await;
+        let t = conv.start(&state).await;
+        let epoch = conv.begin_turn().await;
+        assert!(
+            conv.open_follow_up(test_clarification(), Instant::now() + Duration::from_secs(30), epoch)
+                .await
+        );
+        conv.complete(&state, Some(t)).await;
+        let (n, intent) = await_restore(&conv, &server).await;
+        assert_eq!(n, 1, "reply: exactly one restore");
+        assert_eq!(intent, PlaybackIntent::Playing, "reply: playback level back");
+        conv.cancel(&state, Some(t)).await; // late duplicate close
+        assert_eq!(unpause_count(&server).await, 1, "reply: no second restore");
+    }
+    // (2) deadline expiry: the watchdog closes the window.
+    {
+        let (conv, state, server) = make_counting_duck(50).await;
+        conv.note_provider_playing(Provider::Bbc).await;
+        let t = conv.start(&state).await;
+        let epoch = conv.begin_turn().await;
+        assert!(
+            conv.open_follow_up(test_clarification(), Instant::now() + Duration::from_millis(50), epoch)
+                .await
+        );
+        let (n, intent) = await_restore(&conv, &server).await;
+        assert_eq!(n, 1, "expiry: exactly one restore");
+        assert_eq!(intent, PlaybackIntent::Playing, "expiry: playback level back");
+        conv.complete(&state, Some(t)).await; // late close after the watchdog
+        assert_eq!(unpause_count(&server).await, 1, "expiry: no second restore");
+    }
+    // (3) superseding wake: a second /listening/start takes over the window.
+    {
+        let (conv, state, server) = make_counting_duck(60_000).await;
+        conv.note_provider_playing(Provider::Bbc).await;
+        let first = conv.start(&state).await;
+        let epoch = conv.begin_turn().await;
+        assert!(
+            conv.open_follow_up(test_clarification(), Instant::now() + Duration::from_secs(30), epoch)
+                .await
+        );
+        let _ = conv.begin_turn().await;
+        let second = conv.start(&state).await;
+        assert_ne!(first, second);
+        conv.complete(&state, Some(second)).await;
+        let (n, intent) = await_restore(&conv, &server).await;
+        assert_eq!(n, 1, "supersede: exactly one restore");
+        assert_eq!(intent, PlaybackIntent::Playing, "supersede: playback level back");
+        conv.complete(&state, Some(first)).await; // stale first-token closes
+        conv.cancel(&state, Some(first)).await;
+        assert_eq!(unpause_count(&server).await, 1, "supersede: no second restore");
+        assert_eq!(conv.intent().await, PlaybackIntent::Playing);
+    }
+}
+
+#[tokio::test]
+async fn superseding_wake_keeps_a_play_dispatched_in_the_window() {
+    let (conv, state, server) = make_counting_duck(60_000).await;
+    conv.note_provider_playing(Provider::Bbc).await;
+    let _first = conv.start(&state).await;
+    let second = conv.start(&state).await;
+    conv.note_provider_playing(Provider::Bbc).await;
+    conv.complete(&state, Some(second)).await;
+    assert_eq!(conv.intent().await, PlaybackIntent::Playing);
+    assert_eq!(unpause_count(&server).await, 0, "the new play stands, no resume");
+}
+
+#[tokio::test]
+async fn superseding_wake_keeps_user_stopped() {
+    let (conv, state, server) = make_counting_duck(60_000).await;
+    conv.note_provider_playing(Provider::Bbc).await;
+    let _first = conv.start(&state).await;
+    conv.note_user_stopped().await;
+    let second = conv.start(&state).await;
+    assert_eq!(conv.intent().await, PlaybackIntent::UserStopped);
+    conv.complete(&state, Some(second)).await;
+    assert_eq!(conv.intent().await, PlaybackIntent::UserStopped);
+    assert_eq!(unpause_count(&server).await, 0, "a stop is never resumed");
+}

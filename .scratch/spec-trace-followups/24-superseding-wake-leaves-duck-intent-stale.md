@@ -1,6 +1,6 @@
 # A wake that supersedes an open follow-up window leaves the playback intent stuck at "ducked"
 
-Status: ready-for-agent (2026-11-23 — one cause, orchestrator-only, offline-verifiable; a failing test already exists in outline, see Test surface)
+Status: done (implemented 2026-11-24) — was: ready-for-agent (2026-11-23 — one cause, orchestrator-only, offline-verifiable; a failing test already exists in outline, see Test surface)
 Priority: low (minor out-trade: nothing audible today; internal state and `/health` are wrong)
 Reported: 2026-11-23
 Reporter: claude (test-gap batch 1, unit U01; workflow run `wf_cf67a8ba-623`)
@@ -65,3 +65,12 @@ When done, tag the test with the scenario id, record it with
 remove the scenario's line from `.scratch/spec-traceability/SET-ASIDE.tsv`.
 
 ## Comments
+
+2026-11-24 (scratch-loop, opus-implementer + adversarial-critic): Fixed the stale duck intent left by a superseding wake.
+- Cause: `Conversation::start` set `ListenDucked{token}` only when the intent was `Playing`. With a follow-up window already open, the duck kept the first token, so the end-of-listen CAS on the second token never wrote `Playing`.
+- Fix: `start` now re-keys an existing `ListenDucked{prior, ..}` to the new token and keeps `prior`. Every other state is left as it was. This fits invariants 3 to 5: a close or watchdog on the stale first token returns early because `current` has moved on; `note_provider_playing` still overwrites the duck with `Playing`; `UserStopped` is untouched.
+- TDD: rewrote `duck_is_restored_once_when_the_follow_up_closes` (wiremock resolver counting POST /unpause, `dry_run=false`, bounded polling, no fixed sleeps). It covers reply, expiry through the real watchdog, and superseding wake; each asserts exactly one /unpause and intent `Playing`, then sends late or stale closes and asserts the count stays 1. The supersede path was red before the fix (`ListenDucked{prior: Bbc, token: 1}`). Added `superseding_wake_keeps_a_play_dispatched_in_the_window` and `superseding_wake_keeps_user_stopped`.
+- Tests added: conversation::tests::duck_is_restored_once_when_the_follow_up_closes, conversation::tests::superseding_wake_keeps_a_play_dispatched_in_the_window, conversation::tests::superseding_wake_keeps_user_stopped.
+- Mutation testing: 2 mutations inside the diff, all red (reverting the re-key fails the supersede case; dropping the `Playing` write in `end_listen_inner` fails the reply case; double unpause fails on count = 2). Guard test that does not cover this change: superseding_wake_keeps_a_play_dispatched_in_the_window.
+- Spec trace: tagged `// spec: audio-duck-on-wake/duck-is-restored-once-when-the-follow-up-closes`; ran `spec_trace.py apply` then `promote --method mutation`; removed the line from SET-ASIDE.tsv; `scan --update-baseline` dropped it from baseline.txt; regenerated TEST-GAPS.md. openspec/specs not edited. The ledger rewrite re-sorted a few unrelated skill-routing rows (order only).
+- Gate: make test-local exit 0. Deferred: nothing.
