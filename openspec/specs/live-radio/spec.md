@@ -99,10 +99,10 @@ the rest of the session, because nothing moves a session back to UK.
 - **AND** does not fail the live-radio command with a "SOCKS proxy not reachable" resolution error
 
 #### Scenario: Removed laptop-local playback target is rejected
-- **WHEN** the user runs `RADIOBOX_PLAYBACK_TARGET=local radiobox play radio4` (or sets `RADIOBOX_PLAYBACK_TARGET` to any value)
+- **WHEN** the orchestrator is started with `RADIOBOX_PLAYBACK_TARGET` set to any value (for example `RADIOBOX_PLAYBACK_TARGET=local radiobox server`)
 - **THEN** the orchestrator refuses to start with an error saying `RADIOBOX_PLAYBACK_TARGET` is no longer supported and all playback is delegated to the resolver
 - **AND** no mpv is spawned on the dev host; live radio plays only through the resolver's `/play` on the resolver host
-- **AND** rewind operations work on the dev host the same way they do on the Pi (via the live-shim URL swap)
+- **AND** the `radiobox play` client does not read the variable: it only talks to the orchestrator, so rewind on a dev host goes through the same resolver path as on the Pi (the live-shim URL swap)
 
 #### Scenario: Rewind works while the egress is not UK-eligible
 - **WHEN** the user rewinds a live-radio session that was resolved on the international feed (`hls/nonuk/.../cfs`) because the egress is not UK-eligible

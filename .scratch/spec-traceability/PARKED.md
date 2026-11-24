@@ -231,4 +231,8 @@ Found when an honest test for the scenario was red on unchanged code.
   VM and the Pi are both `pipewire`. Lean: decide when a guest without audio
   is next needed; the cheap fix then is to let the first-playing gate pass in
   null mode and correct the spec to "no player process".
-
+  Lanes run 6 hit the same thing from
+  `content-resolution-service/dev-vm-uses-ao-null-when-configured`: that
+  scenario already says "spawns no mpv process and moves straight to
+  `playing`", and `GET /state` does report `playing`, but the `POST /play`
+  response itself carries state `error` after the 10 s first-playing wait.

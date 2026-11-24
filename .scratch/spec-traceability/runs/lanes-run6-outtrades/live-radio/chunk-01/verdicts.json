@@ -1,0 +1,14 @@
+{
+ "capability": "live-radio",
+ "chunk": "lanes-run6",
+ "rows": [
+  {
+   "scenario_id": "live-radio/removed-laptop-local-playback-target-is-rejected",
+   "verdict": "spec-wrong",
+   "grade": "minor",
+   "reasoning": "`radiobox play` is a thin HTTP client (main.rs cmd_play -> client::OrchestratorClient::from_env, client.rs:14) that reads only RADIOBOX_ORCHESTRATOR_URL. Only `radiobox server` reads the variable and refuses to start (config.rs:253, Config::from_env).",
+   "proposed_spec_text": "#### Scenario: Removed laptop-local playback target is rejected\n- **WHEN** the orchestrator is started with `RADIOBOX_PLAYBACK_TARGET` set to any value (for example `RADIOBOX_PLAYBACK_TARGET=local radiobox server`)\n- **THEN** the orchestrator refuses to start with an error saying `RADIOBOX_PLAYBACK_TARGET` is no longer supported and all playback is delegated to the resolver\n- **AND** no mpv is spawned on the dev host; live radio plays only through the resolver's `/play` on the resolver host\n- **AND** the `radiobox play` client does not read the variable: it only talks to the orchestrator, so rewind on a dev host goes through the same resolver path as on the Pi (the live-shim URL swap)",
+   "by": "claude (main session), 2026-11-24, from the lanes run 6 set-aside evidence"
+  }
+ ]
+}

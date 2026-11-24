@@ -20,7 +20,7 @@ The system SHALL support up to **4 concurrent timers**. `start_timer` SHALL ADD 
 
 - **WHEN** the user says "Hey Jarvis, set a 10 minute timer"
 - **AND** no timer is currently running
-- **THEN** Gemma transcribes the utterance and emits `start_timer(duration_secs=600, heard_text="set a 10 minute timer")` as a structured tool call
+- **THEN** the timer skill's closed-vocabulary regex claims the utterance as `start_timer(duration_secs=600)`, with no LLM call
 - **AND** the orchestrator records a single Timer with duration=600s and started_at=now via `TimerService::set`
 - **AND** the confirmation seam dispatches the canned WAV `timer-set-10-minutes` to the satellite (`POST /play-canned/timer-set-10-minutes`), falling back to Piper "Timer set for 10 minutes" only if the WAV is missing
 
@@ -78,7 +78,7 @@ The system SHALL accept "cancel [the] timer" and stop the running timer if one e
 
 - **WHEN** the user says "Hey Jarvis, cancel the timer"
 - **AND** a timer is running
-- **THEN** Gemma emits `cancel_timer(heard_text="cancel the timer")`
+- **THEN** the timer skill's closed-vocabulary regex claims the utterance as `cancel_timer`, with no LLM call
 - **AND** the orchestrator removes the timer from state via `TimerService::cancel`
 - **AND** persists the empty state to disk
 - **AND** the confirmation seam dispatches the canned WAV `timer-cancelled` to the satellite (`POST /play-canned/timer-cancelled`)
@@ -105,7 +105,7 @@ The system SHALL accept "pause [the] timer" and "resume [the] timer" and SHALL p
 
 - **WHEN** the user says "Hey Jarvis, pause the timer"
 - **AND** a timer is running with 240s remaining
-- **THEN** Gemma emits `pause_timer(heard_text="pause the timer")`
+- **THEN** the timer skill's closed-vocabulary regex claims the utterance as `pause_timer`, with no LLM call
 - **AND** the orchestrator records paused_at=now on the timer via `TimerService::pause`
 - **AND** the timer no longer counts down toward firing
 - **AND** the confirmation seam dispatches the canned WAV `timer-paused` to the satellite (`POST /play-canned/timer-paused`)
@@ -114,7 +114,7 @@ The system SHALL accept "pause [the] timer" and "resume [the] timer" and SHALL p
 
 - **WHEN** the user says "Hey Jarvis, resume the timer"
 - **AND** a timer is paused with 240s remaining
-- **THEN** Gemma emits `resume_timer(heard_text="resume the timer")`
+- **THEN** the timer skill's closed-vocabulary regex claims the utterance as `resume_timer`, with no LLM call
 - **AND** the orchestrator clears paused_at and adjusts started_at so 240s remain via `TimerService::resume`
 - **AND** the confirmation seam dispatches the canned WAV `timer-resumed` to the satellite (`POST /play-canned/timer-resumed`)
 
@@ -132,7 +132,7 @@ The system SHALL accept "add [N] [unit] [to the timer]" and SHALL extend the run
 
 - **WHEN** the user says "Hey Jarvis, add 5 minutes to the timer"
 - **AND** a timer is running with 60s remaining
-- **THEN** Gemma emits `extend_timer(delta_secs=300, heard_text="add 5 minutes to the timer")`
+- **THEN** the timer skill's closed-vocabulary regex claims the utterance as `extend_timer(delta_secs=300)`, with no LLM call
 - **AND** the orchestrator extends the timer to 360s remaining (60 + 300) via `TimerService::extend`
 - **AND** the confirmation seam dispatches the canned WAV `added-5-minutes` to the satellite (`POST /play-canned/added-5-minutes`)
 
@@ -144,7 +144,7 @@ The system SHALL accept "how long left [on the timer]" / "how much time [is] lef
 
 - **WHEN** the user says "Hey Jarvis, how long left"
 - **AND** a timer is running with 245s remaining
-- **THEN** Gemma emits `query_timer(heard_text="how long left")`
+- **THEN** the timer skill's closed-vocabulary regex claims the utterance as `query_timer`, with no LLM call
 - **AND** the orchestrator computes the remaining time at its injected clock
 - **AND** the confirmation seam has Piper synthesise "4 minutes and 5 seconds remaining." (no canned WAV is dispatched)
 - **AND** the response result carries `remaining_secs: 245`
@@ -214,7 +214,7 @@ The system SHALL accept "stop everything" / "shut up" / "cancel everything" as a
 
 - **WHEN** a chime is firing AND radio is playing AND one or more timers are set
 - **AND** the user says "Hey Jarvis, stop everything"
-- **THEN** Gemma emits `stop_everything(heard_text="stop everything")`
+- **THEN** the stop-everything skill's regex claims the utterance as `stop_everything`, with no LLM call
 - **AND** the orchestrator's `execute_stop_everything` cancels ALL running timers, then silences the chime, then stops playback
 - **AND** the response result carries `cancelled_timer: true` and `cancelled_timer_count`
 - **AND** the confirmation seam dispatches the canned WAV `stopped-everything` to the satellite (`POST /play-canned/stopped-everything`)

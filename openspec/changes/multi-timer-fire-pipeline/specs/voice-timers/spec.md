@@ -84,7 +84,7 @@ The system SHALL accept "stop everything" / "shut up" / "cancel everything" as a
 
 - **WHEN** a chime is firing AND radio is playing AND one or more timers are set
 - **AND** the user says "Hey Jarvis, stop everything"
-- **THEN** Gemma emits `stop_everything(heard_text="stop everything")`
+- **THEN** the stop-everything skill's regex claims the utterance as `stop_everything`, with no LLM call
 - **AND** the orchestrator's `execute_stop_everything` cancels ALL running timers, then silences the chime, then stops playback
 - **AND** the response result carries `cancelled_timer: true` and `cancelled_timer_count`
 - **AND** the confirmation seam dispatches the canned WAV `stopped-everything` to the satellite (`POST /play-canned/stopped-everything`)

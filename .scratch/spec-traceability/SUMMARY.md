@@ -3,17 +3,17 @@
 Date: 2026-11-22. Covers the pilot and runs 1 to 5, 2026-11-21 to 2026-11-22.
 Per-run detail: the `REPORT-*.md` files beside this one.
 
-## Where it stands now (2026-11-24, after lanes run 5)
+## Where it stands now (2026-11-24, after lanes run 6)
 
 The rest of this file describes the first pass as it ended on 2026-11-22.
 Since then:
 
 | | First pass | Now |
 |---|---|---|
-| Scenarios linked to a test | 435 | 1232 |
-| of which the test was mutation-tested | 0 | 796 |
-| Test gaps | 873 | 0 of the original list; 148 newly listed (see below) |
-| Set aside (`SET-ASIDE.tsv`) | 0 | 102: 81 cannot be proven offline, 21 are ticketed or parked out-trades |
+| Scenarios linked to a test | 435 | 1318 |
+| of which the test was mutation-tested | 0 | 882 |
+| Test gaps | 873 | 36 (none of the original list; see below) |
+| Set aside (`SET-ASIDE.tsv`) | 0 | 128: 102 cannot be proven offline, 26 are ticketed or parked out-trades |
 
 - **Defects.** Both major ones and 24 of the 26 minor ones are fixed on
   `main` (followups 03, 04, 05, 11, 17, 18, 20 units 2 to 8, 22). Left:
@@ -32,15 +32,18 @@ Since then:
   `TEST-GAPS.md`. The other unlinked scenarios are accounted for: 134 cannot
   be checked from the repo, 102 are set aside, 34 are parked, 8 belong to
   open changes, 9 are corrections that were refuted, parked or deferred, and
-  4 are minor defects from the first pass that are still open or parked. The parallel workflow is
+  4 are minor defects from the first pass that are still open or parked.
+  Run 6 then proved 86 of the 148; 26 were set aside and 36 are left (7
+  units the run never reached, units that were parked, and 8 scenarios run 6
+  showed to be wrong and that were corrected afterwards). The parallel workflow is
   `.claude/workflows/test-gap-lanes.js`: jj workspaces ("lanes") under
   `~/radiobox-lanes`, planned by `tools/make_lanes.py`, folded into `main` by
   the main session. No gap graded major is left on the work list: each is
   now linked to a mutation-tested test or set aside with a reason.
 - **What the new tests found.** A test that is red on unchanged code means the
-  "gap" was really an out-trade. So far: 41 more wrong specs, corrected
-  (`runs/lanes-run1-outtrades/` to `runs/lanes-run4-outtrades/`); 18 defects
-  (followups 24 to 31, and the aggregator seek below); 5 parked. Followup 25 is the only one that
+  "gap" was really an out-trade. So far: 49 more wrong specs, corrected
+  (`runs/lanes-run1-outtrades/` to `runs/lanes-run6-outtrades/`); 21 defects
+  (followups 24 to 32, and the aggregator seek below); 5 parked. Followup 25 is the only one that
   is major in kind: a rewind on a live station with no rewind variant reports
   success without rewinding. It is not known whether any station in use can
   hit it. Followup 28 (the wake-word pause for Spotify was not aimed at the
