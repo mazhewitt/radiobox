@@ -3,88 +3,95 @@
 Date: 2026-11-22. Covers the pilot and runs 1 to 5, 2026-11-21 to 2026-11-22.
 Per-run detail: the `REPORT-*.md` files beside this one.
 
-## Where it stands now (2026-11-24, after lanes run 7)
+## Where it stands now (2026-11-24, gap runs finished)
 
 The rest of this file describes the first pass as it ended on 2026-11-22.
-Since then:
+Since then the test gaps have been closed and the defects mostly fixed.
 
 | | First pass | Now |
 |---|---|---|
-| Scenarios linked to a test | 435 | 1348 (4 of them only claimed) |
-| of which the test was mutation-tested | 0 | 912 |
-| Test gaps | 873 | 0 unlinked; the 4 claimed links are listed as gaps |
-| Set aside (`SET-ASIDE.tsv`) | 0 | 134: 108 cannot be proven offline, 26 are ticketed or parked out-trades |
+| Scenarios linked to a test | 435 | 1,348 of 1,671, none only claimed |
+| of which at least one test was mutation-tested | 0 | 916 |
+| Unlinked with no reason recorded | 873 (the test gaps) | 0 |
+| Unlinked with a reason | 363 | 323 |
 
-- **Defects.** Both major ones and 24 of the 26 minor ones are fixed on
-  `main` (followups 03, 04, 05, 11, 17, 18, 20 units 2 to 8, 22). Left:
-  followup 20 unit 1 (a resolver contract change) and followup 01. None of it
-  is live until the next Pi deploy.
-- **Test gaps.** Closed by writing the missing test, mutation-testing it and
-  linking it: 34 scenarios by the serial scratch loop (batch 1), 220 by
-  parallel run 1, 222 by parallel run 2, 174 by parallel run 3 and 118 by
-  parallel run 4 (4 lanes each) and the last 4 by run 5. Every gap the
-  classify stage listed is now linked or set aside.
-- **148 more gaps, listed on 2026-11-24.** The 439 scenarios still unlinked
-  were counted against what each pass had decided, and two groups were in no
-  list: 124 scenarios whose text was corrected (first pass and lanes) and
-  that no test has been checked against since, and 24 that no pass assessed
-  (added or renamed afterwards). `tools/gen_test_gaps.py` now lists both in
-  `TEST-GAPS.md`. The other unlinked scenarios are accounted for: 134 cannot
-  be checked from the repo, 102 are set aside, 34 are parked, 8 belong to
-  open changes, 9 are corrections that were refuted, parked or deferred, and
-  4 are minor defects from the first pass that are still open or parked.
-  Run 6 then proved 86 of the 148 and run 7 the last 30; 32 were set aside.
-- **Every unlinked scenario is now in a named group** (323): 134 cannot be
-  checked from the repo, 134 are set aside, 34 are parked, 9 are corrections
-  that were refuted, parked or deferred, 8 belong to open changes and 4 are
-  minor first-pass defects still open or parked.
-- **Four links are still only `claimed`**: the three pilot links an audit
-  found one clause short, and
-  `latency-observability/asr-span-emitted-on-every-listen`, which nobody
-  confirmed. `TEST-GAPS.md` lists them. The parallel workflow is
-  `.claude/workflows/test-gap-lanes.js`: jj workspaces ("lanes") under
-  `~/radiobox-lanes`, planned by `tools/make_lanes.py`, folded into `main` by
-  the main session. No gap graded major is left on the work list: each is
-  now linked to a mutation-tested test or set aside with a reason.
-- **What the new tests found.** A test that is red on unchanged code means the
-  "gap" was really an out-trade. So far: 49 more wrong specs, corrected
-  (`runs/lanes-run1-outtrades/` to `runs/lanes-run6-outtrades/`); 21 defects
-  (followups 24 to 32, and the aggregator seek below); 5 parked. Followup 25 is the only one that
-  is major in kind: a rewind on a live station with no rewind variant reports
-  success without rewinding. It is not known whether any station in use can
-  hit it. Followup 28 (the wake-word pause for Spotify was not aimed at the
-  Radiobox device) is fixed on `main`: Maz chose on 2026-11-23 to remember
-  the device id from the last play and send it with the pause.
-- **Set aside.** `SET-ASIDE.tsv` lists scenarios an attempt showed cannot be
-  proven offline (they need live systemd, a live model, real audio hardware,
-  or two processes running together), and the out-trades waiting on a ticket,
-  each with the reason. `TEST-GAPS.md` shows
-  them in a closing section.
-- **A running timer is lost when the orchestrator container restarts**
-  (found by run 4, followup 31, not fixed). `timer.json` is written inside
-  the container, not on a mounted volume, and the unit recreates the
-  container on every start. Confirmed on the dev VM. Major in kind: a timer
-  someone set never fires if a deploy, crash or reboot falls inside it.
-- **An aggregator seek failed with an internal error** (found by run 3,
-  fixed on `main` the same day). The aggregator prompt and tool schema tell
-  the model to answer "rewind", "go back a bit" and the like with
-  `playback_control` action `seek_relative`, but the tool-call parser in
-  `crates/radiobox-voice/src/tools.rs` had no case for it, so the turn ended
-  in a 500. Forms the regex claims ("rewind five minutes") were unaffected.
-  Major in kind, small in reach. The fix is
-  `crates/radiobox-voice/src/seek_action.rs`; not live until a Pi deploy.
-- **Three test directories were in no gate leg.** Run 3 found a third,
-  `airplay/tests/` (43 tests, all passing); it has a leg now. Run 2 put tests in
-  `deploy/satellite/tests/` (pytest) and found that `make test-local` never
-  ran that directory: 71 existing tests, one of them failing on a stale
-  assertion. Both that directory and
-  `scripts/tests/test_log_aggregation_archive_health_and_bands.py` now have
-  legs in `deploy/test-all.sh`.
-- **Verified on the dev VM** at `e51120ff` (2026-11-23, the run 2 fold-in)
-  and again at `e2b19515` (the followup 28 fix):
-  `make deploy-vm` healthy, `make test-vm` 10 of 10. `make test-all` itself is red on `main` at
-  the corpus-replay stamp check until `web-query` lands (Maz, 2026-11-22:
-  "leave it until web-query lands").
+**The 323 unlinked scenarios**, each in exactly one group:
+
+| Group | Scenarios | Where |
+|---|---|---|
+| Cannot be checked from the repo (deployment, live model, by ear) | 134 | "What is not done", item 4 |
+| Set aside after an attempt: cannot be proven offline | 108 | `SET-ASIDE.tsv` (`partial`, `hardware`) |
+| Set aside after an attempt: an out-trade, ticketed or parked | 26 | `SET-ASIDE.tsv` (`out-trade`) |
+| Parked minor questions from the first pass | 34 | `PARKED.md` |
+| Corrections that were refuted, parked or deferred | 9 | `PARKED.md`, followup 06 |
+| Belong to open changes | 8 | the run files (`in-flight`) |
+| Minor first-pass defects still open or parked | 4 | followups 01 and 20, `PARKED.md` |
+
+`traceability/baseline.txt` holds exactly these 323. `TEST-GAPS.md` is empty
+apart from its "Set aside" section.
+
+**How the gaps were closed.** Each missing test was written, checked clause
+by clause by a second agent, mutation-tested and linked: 34 scenarios by the
+serial scratch loop, then eight parallel runs of
+`.claude/workflows/test-gap-lanes.js` (220, 222, 174, 118, 4, 86 and 30
+scenarios, and a last run that confirmed the 4 links that were only
+claimed). The lanes are jj workspaces under `~/radiobox-lanes`, planned by
+`tools/make_lanes.py` and folded into `main` by the main session. The rest of
+the increase came with the defect fixes.
+
+**Three kinds of gap, found in this order.** The classify stage listed 873.
+When those ran out, counting the unlinked scenarios against each pass's
+decision showed 148 more that were in no list: 124 whose text had been
+corrected and never tested against the new text, and 24 that no pass had
+assessed. Last came the 4 claimed links. `tools/gen_test_gaps.py` now lists
+all three kinds, so an empty `TEST-GAPS.md` means what it says.
+
+**What the new tests found.** A test that is red on unchanged code means the
+"gap" was really an out-trade.
+
+- 49 more wrong specs, corrected (`runs/lanes-run1-outtrades/` to
+  `runs/lanes-run6-outtrades/`). Seven of the 124 earlier corrections were
+  themselves wrong or incomplete and were corrected again.
+- 21 defects. Two are fixed on `main`:
+  - Followup 28: the wake-word pause for Spotify was not aimed at the
+    Radiobox device. Maz chose on 2026-11-23 to remember the device id from
+    the last play and send it with the pause.
+  - An aggregator seek failed with an internal error. The prompt and tool
+    schema tell the model to answer "rewind" or "go back a bit" with
+    `playback_control` action `seek_relative`, and the tool-call parser had no
+    case for it. Fixed in `crates/radiobox-voice/src/seek_action.rs`.
+- The other 19 are ticketed and open: followups 24, 25, 26 (5 units), 27
+  (3), 29, 30 (4), 31 and 32 (3). Two are major in kind:
+  - Followup 31: a running timer is lost when the orchestrator container
+    restarts. `timer.json` is written inside the container, not on a mounted
+    volume, and the unit recreates the container on every start. Confirmed on
+    the dev VM. Ready for an agent; it changes deploy configuration.
+  - Followup 25: a rewind on a live station with no rewind variant reports
+    success without rewinding. It is not known whether any station in use
+    can hit it.
+- 5 parked (`PARKED.md`, the "Lanes run" sections).
+
+**First-pass defects.** Both major ones and 24 of the 26 minor ones are
+fixed on `main` (followups 03, 04, 05, 11, 17, 18, 20 units 2 to 8, 22).
+Left: followup 20 unit 1 (a resolver contract change) and followup 01.
+
+**Three test directories were in no gate leg**, so tests in them proved
+nothing in `make test-local`: `deploy/satellite/tests/` (71 tests, one
+failing on a stale assertion), `airplay/tests/` (43 tests) and one file
+under `scripts/tests/`. All have legs in `deploy/test-all.sh` now, and the
+workflow tells agents which directories a leg picks up.
+
+**Open question left with Maz.** Voice "pause" and "stop" on Spotify still
+send the pause without a device id, although `playback/spec.md` says "on the
+named Radiobox device". Aiming them changes what someone hears when the
+session has moved to a phone; the trade-off is on followup 28's ticket.
+
+**Verification.** `make test-local` was green before every commit to `main`.
+The dev VM (`make deploy-vm`, `make test-vm` 10 of 10) was checked after each
+fold-in that touched production code or seams, last at `5b3606f4` (run 4).
+Runs 5 to 8 added tests only. `make test-all` itself is red on `main` at the
+corpus-replay stamp check until `web-query` lands (Maz, 2026-11-22: "leave it
+until web-query lands"). Nothing here is live until the next Pi deploy.
 
 ## What was asked
 
@@ -238,14 +245,15 @@ plus five prose-alignment agents and two implementers.
 2. ~~The 26 minor defects are ticketed, not fixed.~~ **24 of 26 fixed on
    `main` on 2026-11-22**; see the top of this file. All fixes wait for a Pi
    deploy.
-3. **873 test gaps are listed, not closed.** In progress since 2026-11-22;
-   see the top of this file for the current count.
+3. ~~873 test gaps are listed, not closed.~~ **Closed 2026-11-24**; see the
+   top of this file.
 4. **134 scenarios cannot be checked from the repo and are not linked to
    anything.** About 90 are deployment behaviour that a `verify-pi` or
    `verify-vm` check may cover; mapping each to a named check and recording it
    as a `verify-pi:<check>` ledger row is a separate pass. The rest are
    live-model behaviour, by-ear checks and process statements.
-5. **3 pilot links are known to be incomplete** (see the top of this file).
+5. ~~3 pilot links are known to be incomplete.~~ **Confirmed 2026-11-24**
+   (lanes run 8): each has a test for the clause that was missing.
 6. **Three corrections wait on `web-query-skill`**
    (`.scratch/spec-trace-followups/06`).
 7. **Known residue**, listed under "Left for a later pass" in each report. The

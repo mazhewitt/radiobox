@@ -9,33 +9,7 @@ fails on unchanged code means the row was really an out-trade: stop, do not
 bend the test, and send the scenario back to adjudication
 (`01-out-trade-adjudication.md`, Step 4b).
 
-Total: 4 gaps, 0 major. Set aside: 134 (listed at the end).
-
-## latency-observability (1 gaps, 0 major, of which 0 have no test at all)
-
-- **minor** `latency-observability/asr-span-emitted-on-every-listen`
-  - Unproven: not confirmed: check each clause against the claimed tests
-  - Implemented at: (not listed: see the reason below)
-  - Test goes in: (beside the claimed tests; add the missing assertion or a new test)
-  - Why it is a gap, not an out-trade: The link is only claimed. Keep the claimed tests in the links file if they prove their clauses, add what is missing, and list every test: crates/radiobox-orchestrator/tests/asr_span_transcript_len.rs::voice_asr_span_transcript_len_counts_characters_not_bytes (run `ledger`)
-
-## live-radio (3 gaps, 0 major, of which 0 have no test at all)
-
-- **minor** `live-radio/mpv-exits-or-ends-while-paused-inside-a-stall-episode`
-  - Unproven: the episode's 10-minute ceiling is kept (not asserted in the listed test)
-  - Implemented at: (not listed: see the reason below)
-  - Test goes in: (beside the claimed tests; add the missing assertion or a new test)
-  - Why it is a gap, not an out-trade: The link is only claimed. Keep the claimed tests in the links file if they prove their clauses, add what is missing, and list every test: resolver/tests/unit/playback-behaviour/rowB-terminal-while-paused-in-episode.test.ts::%s while paused starts no mpv and keeps /state paused; /unpause respawns the same station with the episode kept (run `ledger`)
-- **minor** `live-radio/playing-without-any-playback-time-is-a-stall`
-  - Unproven: feeds the same backoff schedule (spacing of subsequent respawns after a no-playback-time stall)
-  - Implemented at: (not listed: see the reason below)
-  - Test goes in: (beside the claimed tests; add the missing assertion or a new test)
-  - Why it is a gap, not an out-trade: The link is only claimed. Keep the claimed tests in the links file if they prove their clauses, add what is missing, and list every test: resolver/tests/unit/playback-behaviour/stall.test.ts::treats playing with no playback-time at all for 10 s as a stall (run `ledger`)
-- **minor** `live-radio/rewind-works-while-the-egress-is-not-uk-eligible`
-  - Unproven: the rewind plays rather than failing, and auto-swap / EOF-respawn returning to the WW master
-  - Implemented at: (not listed: see the reason below)
-  - Test goes in: (beside the claimed tests; add the missing assertion or a new test)
-  - Why it is a gap, not an out-trade: The link is only claimed. Keep the claimed tests in the links file if they prove their clauses, add what is missing, and list every test: resolver/tests/unit/liveShim.test.ts::fetches the master and the derived rewind variant from the WW base when feed=ww; resolver/tests/unit/liveShim.test.ts::returns the WW master URL for a shim ref carrying ?feed=ww; resolver/tests/unit/playback-behaviour/liveShim.test.ts::from a WW shim: back onto the WW master (run `ledger`)
+Total: 0 gaps, 0 major. Set aside: 134 (listed at the end).
 
 ## Set aside (134)
 
