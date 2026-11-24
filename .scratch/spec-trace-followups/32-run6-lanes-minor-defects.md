@@ -1,6 +1,6 @@
 # Three minor defects found while writing the missing tests (lanes run 6)
 
-Status: ready-for-human (escalated 2026-11-24, scratch-loop: two attempts failed) — was: ready-for-agent (2026-11-24 — three independent units, each specified and offline-verifiable; do one per iteration)
+Status: unit 2 landed 2026-11-24; remaining: unit 1 (escalated, needs human decision), unit 3 — was: ready-for-human (escalated 2026-11-24, scratch-loop: two attempts failed) — was: ready-for-agent (2026-11-24 — three independent units, each specified and offline-verifiable; do one per iteration)
 Priority: low
 Reported: 2026-11-24
 Reporter: claude (test-gap lanes run 6, workflow run `wf_e7439b0a-27d`; evidence per scenario in `.scratch/spec-traceability/SET-ASIDE.tsv`)
@@ -112,3 +112,15 @@ Implementer returned pushback: two things in Unit 1 contradict each other. The s
 Recommendation: (a), plus a spec clarification that the ranked candidate search degrades to Tier 1 rather than refusing.
 
 No working-tree changes were present to revert (`jj diff --stat` was empty).
+
+### 2026-11-24 — Unit 2 landed (scratch-loop, opus-implementer + adversarial-critic)
+
+Unit 2 is done. The asr-server deploy now runs its health check (the port wait and the PID check) on every run, including runs where nothing changed. Before the fix, `reload_service.yml` used `meta: end_play`, which ended the play before `health_check.yml` ran, so a deploy against a dead asr-server could exit 0.
+
+The fix removes the end_play task. The bootout and bootstrap tasks instead each carry `when: radiobox_asr_binary_changed or radiobox_asr_model_changed or radiobox_asr_plist_changed`. The three flags are always set by install_binary, install_model and install_plist, so the guards never hit an undefined variable. Comments updated in `reload_service.yml` and `macstudio.yml`; the separate-play comment now names turn_audit's end_play, which still exists.
+
+Test added: `deploy/_lib/tests/test_asr_server_deploy_health_check_every_run.py::test_health_check_runs_on_every_run_and_reload_is_guarded`, tagged with the scenario. It checks the import order in main.yml, that no imported task file contains end_play, that both launchctl tasks are guarded by all three flags, and that health_check.yml has no `when:` and keeps `timeout: 300` and the empty-PID `failed_when`. It failed before the fix. Mutations: 3 inside the diff (drop one flag from the bootstrap guard, restore end_play, and the missed bootout guard caught during the first edit), all red.
+
+`test_asr_server_model_swap.py` also asserted on the old end_play task, so it now checks the guarded bootout and bootstrap tasks.
+
+Traceability: `spec_trace apply`, `promote --method mutation`, `scan --update-baseline`; baseline not hand-edited; line removed from SET-ASIDE.tsv; `scan --gate` clean. Gate: make test-local exit 0. Deferred: playbook not run and nothing deployed.

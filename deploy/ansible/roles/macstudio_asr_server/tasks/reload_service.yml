@@ -1,14 +1,9 @@
 ---
 # Modern launchctl: bootout the existing service (if any) then bootstrap from
-# the new plist. Skipped entirely if nothing changed — that's the idempotency
-# guarantee the spec asserts.
-
-- name: Skip reload when nothing changed
-  ansible.builtin.meta: end_play
-  when:
-    - not radiobox_asr_binary_changed
-    - not radiobox_asr_model_changed
-    - not radiobox_asr_plist_changed
+# the new plist. Both tasks are skipped when nothing changed — that's the
+# idempotency guarantee the spec asserts. They are guarded with `when:` rather
+# than `meta: end_play` so health_check.yml still verifies the listener on a
+# no-change run.
 
 - name: Bootout the existing LaunchDaemon (ignore if not loaded)
   ansible.builtin.command:
@@ -20,8 +15,10 @@
     - "'Could not find specified service' not in bootout_result.stderr"
     - "'in progress' not in bootout_result.stderr"
   changed_when: bootout_result.rc == 0
+  when: radiobox_asr_binary_changed or radiobox_asr_model_changed or radiobox_asr_plist_changed
 
 - name: Bootstrap the LaunchDaemon from the installed plist
   ansible.builtin.command:
     cmd: "/bin/launchctl bootstrap system {{ radiobox_asr_launchd_plist_path }}"
   changed_when: true
+  when: radiobox_asr_binary_changed or radiobox_asr_model_changed or radiobox_asr_plist_changed

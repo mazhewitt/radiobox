@@ -1,6 +1,5 @@
 activations-buffer/container-deploy-mounts-the-named-volume
 activations-buffer/writer-failure-does-not-break-listen
-asr-server/ansible-deploy-is-idempotent-and-verifies-the-listener
 asr-server/cold-start-tolerates-metal-kernel-compilation
 asr-server/orchestrator-restart-does-not-affect-asr-server
 asr-server/server-returns-a-transcript-for-a-valid-wav

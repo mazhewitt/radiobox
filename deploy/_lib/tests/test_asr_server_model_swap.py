@@ -95,13 +95,14 @@ class AsrServerModelSwapTests(unittest.TestCase):
             self.install_model,
             r'radiobox_asr_model_changed: "\{\{ asr_model_download\.changed \| default\(false\) \}\}"',
         )
-        skip = _task_block(self.reload, "Skip reload when nothing changed")
-        self.assertIn("- not radiobox_asr_model_changed", skip)
-        self.assertIn("- not radiobox_asr_plist_changed", skip)
-        self.assertIn("launchctl bootout system/{{ radiobox_asr_launchd_label }}", self.reload)
-        self.assertIn(
-            "launchctl bootstrap system {{ radiobox_asr_launchd_plist_path }}", self.reload
-        )
+        for name, cmd in (
+            ("Bootout the existing LaunchDaemon", "launchctl bootout system/{{ radiobox_asr_launchd_label }}"),
+            ("Bootstrap the LaunchDaemon", "launchctl bootstrap system {{ radiobox_asr_launchd_plist_path }}"),
+        ):
+            task = _task_block(self.reload, name)
+            self.assertIn(cmd, task)
+            self.assertRegex(task, r"(?m)^  when:.*radiobox_asr_model_changed")
+            self.assertRegex(task, r"(?m)^  when:.*radiobox_asr_plist_changed")
 
         # AND: prior model files are never garbage-collected by the role.
         for path in sorted((ROLE / "tasks").glob("*.yml")):

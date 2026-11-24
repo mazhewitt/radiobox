@@ -17,11 +17,11 @@
   roles:
     - role: macstudio_asr_server
 
-# Separate play (not appended to the asr-server role list above): that
-# role's reload_service.yml uses `meta: end_play` to skip its launchctl
-# reload when nothing changed, which would also skip any role listed
-# after it in the same play. A second play keeps macstudio_turn_audit's
-# "skip when unchanged" independent of asr-server's.
+# Separate play (not appended to the asr-server role list above):
+# macstudio_turn_audit's reload_service.yml uses `meta: end_play` to skip
+# its launchctl reload when nothing changed, which would also skip any role
+# listed after it in the same play. A play per role keeps each role's
+# "skip when unchanged" independent of the others.
 - name: Deploy the nightly turn-audit job to Mac Studio (LaunchDaemon)
   hosts: "{{ target | default('mac_studios') }}"
   gather_facts: true
