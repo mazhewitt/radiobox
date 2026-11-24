@@ -94,6 +94,14 @@ _chime_sd_arr: np.ndarray | None = None
 _chime_sd_rate: int | None = None
 # Current attenuation in dB applied to the chime sink (0 = full volume).
 _chime_sd_attenuation_db: float = 0.0
+# Bumped (under _chime_lock) by /chime/duck and /chime/restore before they
+# stop-and-replay the chime. The playing thread's sd.wait() returns on that
+# stop; a changed generation tells it the chime lives on in the replay, so it
+# waits for the replay instead of clearing the chime state.
+_chime_sd_replay_gen: int = 0
+# Set once the replay's sd.play has been issued (or has failed).
+_chime_sd_replay_started = threading.Event()
+_chime_sd_replay_started.set()
 
 
 def _resolve_chime_path(wav_file: str) -> Path | None:
@@ -171,9 +179,22 @@ def _play_chime_via_sounddevice(path: Path, *, warmup_enabled: bool = False) -> 
         # An earlier loop=True attempt held the request handler for up
         # to 60s and triggered PortAudio state corruption after the
         # satellite restart (UTM-specific quirk).
+        with _chime_lock:
+            seen_gen = _chime_sd_replay_gen
         sd.play(play_arr, samplerate=play_rate)
         auto_silence.start()
         sd.wait()
+        # A duck or restore stopped the stream to replay it: follow the
+        # replay to its end rather than ending the chime here.
+        while True:
+            with _chime_lock:
+                gen = _chime_sd_replay_gen
+                replay_started = _chime_sd_replay_started
+            if gen == seen_gen:
+                break
+            replay_started.wait(timeout=1.0)
+            seen_gen = gen
+            sd.wait()
     except Exception as err:
         LOG.warning("chime playback via sounddevice failed: %s", err)
         with _chime_lock:

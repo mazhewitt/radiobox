@@ -1,6 +1,6 @@
 # Three minor defects found while writing the missing tests (lanes run 6)
 
-Status: unit 2 landed 2026-11-24; remaining: unit 1 (escalated, needs human decision), unit 3 — was: ready-for-human (escalated 2026-11-24, scratch-loop: two attempts failed) — was: ready-for-agent (2026-11-24 — three independent units, each specified and offline-verifiable; do one per iteration)
+Status: units 2 and 3 landed 2026-11-24; remaining: unit 1 (escalated, needs human decision) — was: unit 2 landed 2026-11-24; remaining: unit 1 (escalated, needs human decision), unit 3 — was: ready-for-human (escalated 2026-11-24, scratch-loop: two attempts failed) — was: ready-for-agent (2026-11-24 — three independent units, each specified and offline-verifiable; do one per iteration)
 Priority: low
 Reported: 2026-11-24
 Reporter: claude (test-gap lanes run 6, workflow run `wf_e7439b0a-27d`; evidence per scenario in `.scratch/spec-traceability/SET-ASIDE.tsv`)
@@ -124,3 +124,11 @@ Test added: `deploy/_lib/tests/test_asr_server_deploy_health_check_every_run.py:
 `test_asr_server_model_swap.py` also asserted on the old end_play task, so it now checks the guarded bootout and bootstrap tasks.
 
 Traceability: `spec_trace apply`, `promote --method mutation`, `scan --update-baseline`; baseline not hand-edited; line removed from SET-ASIDE.tsv; `scan --gate` clean. Gate: make test-local exit 0. Deferred: playbook not run and nothing deployed.
+
+### 2026-11-24 — Unit 3 landed (scratch-loop, opus-implementer + adversarial-critic)
+
+Unit 3 is done. The duck and the restore each bump a replay generation (`_begin_sd_replay` in `satellite/src/chime_control.py`). The playing thread in `satellite/src/chime.py` `_play_chime_via_sounddevice` follows each replay with `sd.wait()` instead of letting its finally clear the chime state; state is cleared only when the final replay ends.
+
+Test: `satellite/tests/test_audio_duck_on_wake.py::test_sounddevice_chime_duck_then_restore_replays_full_volume_pcm`. The retry fixed the critic's finding: `_FaithfulSd` records which stream a caller is blocked on in `wait()` and has `await_waiter_on(n, timeout)`, so the test synchronises on that with a deadline and no sleeps. Reverting chime.py and chime_control.py makes it fail every time at the stream-2 wait. Mutations: 1 inside the diff, red.
+
+Traceability: ledger row (verified/mutation) added, scenario dropped from baseline.txt, SET-ASIDE.tsv row removed. Gate: make test-local exit 0 on the second run (the first went red on an unrelated flaky orchestrator test, `watchdog_reaps_an_unanswered_follow_up_window_after_its_deadline_plus_grace`, which passed 3/3 alone). Nothing deployed.

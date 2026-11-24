@@ -7,7 +7,6 @@ asr-server/server-starts-at-boot-and-restarts-on-crash
 asr-server/upgrade-swaps-binary-cleanly-with-a-brief-surfaced-gap
 asr-server/warm-p50-stays-within-budget
 audio-duck-on-wake/all-pre-existing-listen-window-scenarios-still-pass
-audio-duck-on-wake/chime-attenuation-is-restored-after-the-listening-window-completes
 audio-duck-on-wake/chime-fires-while-no-audio-is-playing
 audio-duck-on-wake/live-radio-pause-and-unpause-survives-a-long-voice-pipeline
 audio-duck-on-wake/wake-detection-during-a-firing-chime-ducks-the-chime-sounddevice-backend

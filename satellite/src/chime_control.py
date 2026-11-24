@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import logging
 import subprocess
+import threading
 import time
 from pathlib import Path
 
@@ -126,6 +127,17 @@ def _scale_int16(arr: np.ndarray, delta_db: float) -> np.ndarray:
     return np.clip(scaled, -32768, 32767).astype(np.int16)
 
 
+def _begin_sd_replay() -> threading.Event:
+    """Mark (caller holds chime._chime_lock) that the in-flight sounddevice
+    chime is about to be stopped and replayed, so the playing thread follows
+    the replay instead of clearing the chime state. The caller sets the
+    returned event once its sd.play has been issued or has failed."""
+    started = threading.Event()
+    chime._chime_sd_replay_started = started
+    chime._chime_sd_replay_gen += 1
+    return started
+
+
 def attenuate_chime(delta_db: float) -> bool:
     """Attenuate the in-flight chime by `delta_db` dB (unified-barge-in).
 
@@ -160,15 +172,18 @@ def attenuate_chime(delta_db: float) -> bool:
             arr = chime._chime_sd_arr
             rate = chime._chime_sd_rate
             chime._chime_sd_attenuation_db = float(delta_db)
+            replay_started = _begin_sd_replay()
     if sd_active:
-        sd.stop()
-        scaled = _scale_int16(arr, float(delta_db))
         try:
+            sd.stop()
+            scaled = _scale_int16(arr, float(delta_db))
             sd.play(scaled, samplerate=rate)
             return True
         except Exception as err:
             LOG.warning("chime attenuate sounddevice replay failed: %s", err)
             # Fall through to stop_chime() as a degraded duck.
+        finally:
+            replay_started.set()
     # aplay backend (or sd replay failure): silence the chime for the
     # rest of its run. The orchestrator's restore_after_listen will be a
     # no-op for this case (chime is no longer active).
@@ -204,12 +219,15 @@ def restore_chime() -> bool:
         arr = chime._chime_sd_arr
         rate = chime._chime_sd_rate
         chime._chime_sd_attenuation_db = 0.0
-    sd.stop()
+        replay_started = _begin_sd_replay()
     try:
+        sd.stop()
         sd.play(arr, samplerate=rate)
     except Exception as err:
         LOG.warning("chime restore replay failed: %s", err)
         return False
+    finally:
+        replay_started.set()
     return True
 
 
