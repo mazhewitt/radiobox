@@ -1,8 +1,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use radiobox_voice::ranker::{rank_candidates, RankResult};
-use radiobox_voice::VoiceConfig;
+use radiobox_voice::ranker::RankResult;
 use serde_json::{json, Value};
 
 use crate::episode_selector::EpisodeSelector;
@@ -467,6 +466,10 @@ pub(crate) async fn resolve_programme(
 
     let thresholds = state.config.subsystems.rank_thresholds.clone();
     let decision = select(&candidates, &thresholds);
+    let ranker = &cfg.subsystems.ranker;
+    if let Some(pick) = crate::ranker_backend::answered_pick(ranker, &candidates, &decision, name) {
+        return Ok(ProgrammeResolution::Chosen(pick));
+    }
 
     // Every arm settles into one verdict. The `tracing::info!` calls below are a
     // queried contract — the NAS Loki/Grafana stack alerts and dashboards on these
@@ -505,21 +508,36 @@ pub(crate) async fn resolve_programme(
         } => {
             let subset: Vec<&Candidate> = indices.iter().map(|&i| &candidates[i]).collect();
             let titles: Vec<&str> = subset.iter().map(|c| c.title.as_str()).collect();
-            let voice_cfg = VoiceConfig::default();
-
-            let ranked = rank_candidates(name, &titles, &voice_cfg).await;
+            let call = crate::ranker_backend::rank(ranker, name, &titles).await;
+            let ranked = call.ranked;
             let ollama_err = ranked.as_ref().err().map(|e| e.to_string());
             let llm_reason = match ranked.as_ref() {
                 Ok(RankResult::Picked { reason, .. }) => reason.clone(),
                 _ => None,
             };
-            // Gemma reports no probability, so the bands do not apply to it yet.
+            // Gemma reports no probability, so the bands never apply to it.
             let (outcome, rank_path, no_opinion, unsure) =
-                classify_llm_outcome(ranked, below_min_plausible, &RankerBands::default());
+                classify_llm_outcome(ranked, below_min_plausible, &call.bands);
             let (verdict, trigger) = verdict_for_outcome(&outcome, &subset, no_opinion, unsure);
 
-            match &outcome {
-                LlmOutcome::Play(idx) => {
+            // The Kev events add the ranker's answer (`ranker_backend`); the
+            // Gemma events below are unchanged.
+            match (&outcome, call.kev.as_ref()) {
+                (LlmOutcome::Play(idx), Some(kev)) => kev.selected(
+                    rank_path,
+                    subset[*idx],
+                    *idx,
+                    below_min_plausible,
+                    trigger
+                        .map(ConfirmTrigger::as_str)
+                        .unwrap_or(CONFIRM_TRIGGER_NONE),
+                    &ollama_err,
+                    name,
+                ),
+                (LlmOutcome::Refuse, Some(kev)) => {
+                    kev.refused(rank_path, below_min_plausible, &ollama_err, name)
+                }
+                (LlmOutcome::Play(idx), None) => {
                     let c = subset[*idx];
                     // `confirm_trigger` is its own attribute, never a `rank_path`
                     // value: a phonetic confirm fires on turns where the ranker was
@@ -540,7 +558,7 @@ pub(crate) async fn resolve_programme(
                         "on-demand ranked: candidate selected"
                     );
                 }
-                LlmOutcome::Refuse => {
+                (LlmOutcome::Refuse, None) => {
                     // A refusal plays nothing, so there is nothing to confirm and no
                     // `confirm_trigger` field on this event.
                     tracing::info!(

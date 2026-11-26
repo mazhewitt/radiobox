@@ -786,14 +786,19 @@ pub(super) async fn dispatch_audio(
     // must not have the heard-aware branch hold back a play it can never
     // follow up on — it plays the latest, as before this capability.
     let can_ask = may_open_window(ctx);
-    let play_result = execute_resolve_and_play(
-        &ctx.state,
-        "play_audio",
-        ContentType::Audio,
-        &name,
-        Some(resolved.heard_text.clone()),
-        can_ask,
-        selector,
+    // A `PickFrom` answer names its candidate: it plays without the ranker
+    // (`ranker_backend::answered_pick`).
+    let play_result = crate::ranker_backend::with_answered_candidate(
+        ctx.follow_up_candidate_id.clone(),
+        execute_resolve_and_play(
+            &ctx.state,
+            "play_audio",
+            ContentType::Audio,
+            &name,
+            Some(resolved.heard_text.clone()),
+            can_ask,
+            selector,
+        ),
     )
     .await;
 

@@ -14,6 +14,7 @@
 use std::time::Duration;
 
 use crate::eq::EqConfig;
+use crate::ranker_backend::RankerBackend;
 use crate::ranking::Thresholds;
 
 /// Default Ollama origin the `/health` probe checks when `OLLAMA_BASE_URL`
@@ -49,18 +50,38 @@ pub struct SubsystemConfig {
     pub ranker_probe_interval: Duration,
     /// `RADIOBOX_RANKER_PROBE_INITIAL_DELAY_SECS`.
     pub ranker_probe_initial_delay: Duration,
+    /// `RADIOBOX_RANKER_BACKEND` and the `RADIOBOX_KEV_*` settings. Default
+    /// Gemma.
+    pub ranker: RankerBackend,
 }
 
 impl SubsystemConfig {
     /// Read every subsystem variable from the process environment.
+    ///
+    /// Panics on a setting that must stop the boot (see
+    /// [`Self::try_from_lookup`]); `Config::from_env` uses
+    /// [`Self::try_from_env`] and reports it as an error instead.
     pub fn from_env() -> Self {
         Self::from_lookup(&|name| std::env::var(name).ok())
     }
 
-    /// Pure core of [`Self::from_env`].
+    /// [`Self::from_env`], with a boot-stopping setting as an error.
+    pub fn try_from_env() -> anyhow::Result<Self> {
+        Self::try_from_lookup(&|name| std::env::var(name).ok())
+    }
+
+    /// Pure core of [`Self::from_env`]. Panics where
+    /// [`Self::try_from_lookup`] errs.
     pub fn from_lookup(get: EnvLookup<'_>) -> Self {
+        Self::try_from_lookup(get).expect("invalid subsystem settings")
+    }
+
+    /// Pure core of [`Self::try_from_env`]. The one boot-stopping setting is
+    /// the ranker: `RADIOBOX_RANKER_BACKEND=kev` with no `RADIOBOX_KEV_URL`,
+    /// or an unknown backend name (design D7).
+    pub fn try_from_lookup(get: EnvLookup<'_>) -> anyhow::Result<Self> {
         let (spotify_accounts_base, spotify_api_base) = crate::spotify::resolve_bases(get);
-        Self {
+        Ok(Self {
             eq: EqConfig::from_lookup(get),
             rank_thresholds: Thresholds::from_lookup(get),
             on_demand_ranking: crate::on_demand::ranking_enabled_from(get),
@@ -85,7 +106,8 @@ impl SubsystemConfig {
             spotify_api_base,
             ranker_probe_interval: crate::ranker_probe::probe_interval_from(get),
             ranker_probe_initial_delay: crate::ranker_probe::probe_initial_delay_from(get),
-        }
+            ranker: RankerBackend::from_lookup(get)?,
+        })
     }
 
     /// Inert baseline for [`super::Config::test_default`]: every feature
@@ -105,6 +127,7 @@ impl SubsystemConfig {
             spotify_api_base: "http://127.0.0.1:9".to_string(),
             ranker_probe_interval: Duration::from_secs(900),
             ranker_probe_initial_delay: Duration::from_secs(60),
+            ranker: RankerBackend::Gemma,
         }
     }
 }
@@ -112,6 +135,7 @@ impl SubsystemConfig {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ranker_backend::KevSettings;
     use std::collections::HashMap;
 
     fn parse(pairs: &[(&str, &str)]) -> SubsystemConfig {
@@ -232,6 +256,129 @@ mod tests {
         assert_eq!(c.ranker_probe_initial_delay, Duration::from_secs(60));
         let garbage = parse(&[("RADIOBOX_A10_UNREACHABLE_PLAYS", "many")]);
         assert_eq!(garbage.eq.unreachable_plays, 3);
+    }
+
+    fn try_parse(pairs: &[(&str, &str)]) -> anyhow::Result<SubsystemConfig> {
+        let map: HashMap<String, String> = pairs
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect();
+        SubsystemConfig::try_from_lookup(&move |name| map.get(name).cloned())
+    }
+
+    fn kev(pairs: &[(&str, &str)]) -> KevSettings {
+        let mut all = vec![
+            ("RADIOBOX_RANKER_BACKEND", "kev"),
+            ("RADIOBOX_KEV_URL", "http://studio:8009"),
+        ];
+        all.extend_from_slice(pairs);
+        match parse(&all).ranker {
+            RankerBackend::Kev(k) => k,
+            other => panic!("expected the Kev backend, got {other:?}"),
+        }
+    }
+
+    /// Unset, empty or `gemma`: today's Gemma ranker (the code default while
+    /// the change lands, design "Decided 2026-11-24" item 3).
+    #[test]
+    fn the_ranker_backend_defaults_to_gemma() {
+        assert_eq!(parse(&[]).ranker, RankerBackend::Gemma);
+        assert_eq!(
+            parse(&[("RADIOBOX_RANKER_BACKEND", " Gemma ")]).ranker,
+            RankerBackend::Gemma
+        );
+        // Kev settings alone do not switch the backend.
+        assert_eq!(
+            parse(&[("RADIOBOX_KEV_URL", "http://studio:8009")]).ranker,
+            RankerBackend::Gemma
+        );
+    }
+
+    /// `kev` with a URL and nothing else: the design D7 defaults.
+    #[test]
+    fn the_kev_backend_has_the_design_defaults() {
+        let k = kev(&[]);
+        assert_eq!(k.url, "http://studio:8009");
+        assert_eq!(k.timeout, Duration::from_millis(1000));
+        assert_eq!(k.bands.play_at, 0.6);
+        assert_eq!(k.bands.ask_at, 0.4);
+        assert_eq!(k.temperature, 2.41);
+    }
+
+    #[test]
+    fn every_kev_setting_is_read_into_its_field() {
+        let k = kev(&[
+            ("RADIOBOX_RANKER_BACKEND", " KEV "),
+            ("RADIOBOX_KEV_PLAY_AT", "0.7"),
+            ("RADIOBOX_KEV_ASK_AT", "0.3"),
+            ("RADIOBOX_KEV_TEMPERATURE", "2.3"),
+            ("RADIOBOX_KEV_TIMEOUT_MS", "1500"),
+        ]);
+        assert_eq!(k.timeout, Duration::from_millis(1500));
+        assert_eq!(k.bands.play_at, 0.7);
+        assert_eq!(k.bands.ask_at, 0.3);
+        assert_eq!(k.temperature, 2.3);
+    }
+
+    /// Bad band values fall back to BOTH defaults (design D3; the warning is
+    /// `RankerBands::from_lookup`'s). A bad timeout or temperature falls back to
+    /// its own default.
+    #[test]
+    fn invalid_kev_values_fall_back_to_the_defaults() {
+        for (play, ask) in [
+            ("1.5", "0.4"),
+            ("0.6", "-0.1"),
+            ("0.3", "0.5"),
+            ("high", "0.4"),
+        ] {
+            let k = kev(&[("RADIOBOX_KEV_PLAY_AT", play), ("RADIOBOX_KEV_ASK_AT", ask)]);
+            assert_eq!(
+                (k.bands.play_at, k.bands.ask_at),
+                (0.6, 0.4),
+                "{play}/{ask}"
+            );
+        }
+        for bad in ["0", "-5", "soon"] {
+            let k = kev(&[("RADIOBOX_KEV_TIMEOUT_MS", bad)]);
+            assert_eq!(k.timeout, Duration::from_millis(1000), "{bad}");
+        }
+        for bad in ["0", "-1", "hot", "NaN"] {
+            let k = kev(&[("RADIOBOX_KEV_TEMPERATURE", bad)]);
+            assert_eq!(k.temperature, 2.41, "{bad}");
+        }
+    }
+
+    /// A half-configured host fails loudly rather than ranking with nothing
+    /// (design D7). So does a backend name nobody shipped.
+    #[test]
+    fn kev_with_no_url_is_a_startup_error() {
+        for pairs in [
+            vec![("RADIOBOX_RANKER_BACKEND", "kev")],
+            vec![
+                ("RADIOBOX_RANKER_BACKEND", "kev"),
+                ("RADIOBOX_KEV_URL", "  "),
+            ],
+        ] {
+            let err = try_parse(&pairs).expect_err("kev with no URL must not boot");
+            assert!(err.to_string().contains("RADIOBOX_KEV_URL"), "{err}");
+        }
+        let err = try_parse(&[("RADIOBOX_RANKER_BACKEND", "llama")]).expect_err("unknown backend");
+        assert!(err.to_string().contains("RADIOBOX_RANKER_BACKEND"), "{err}");
+    }
+
+    /// The boot path reports it as an error, not a panic.
+    #[test]
+    fn config_from_env_refuses_kev_with_no_url() {
+        let _g = super::super::tests::env_lock()
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
+        std::env::set_var("RADIOBOX_ASR_URL", "http://127.0.0.1:8645");
+        std::env::set_var("RADIOBOX_RANKER_BACKEND", "kev");
+        std::env::remove_var("RADIOBOX_KEV_URL");
+        let result = super::super::Config::from_env();
+        std::env::remove_var("RADIOBOX_RANKER_BACKEND");
+        let err = result.err().expect("kev with no URL must stop the boot");
+        assert!(err.to_string().contains("RADIOBOX_KEV_URL"), "{err}");
     }
 
     /// `Config::from_env` wires the subsystem block from the real process

@@ -19,6 +19,7 @@ pub mod playback_intent;
 pub mod playback_memory;
 pub mod playback_ops;
 pub mod preferences;
+pub mod ranker_backend;
 pub mod ranker_bands;
 pub mod ranker_probe;
 pub mod ranking;

@@ -628,7 +628,7 @@ impl Config {
             forcestop_enabled,
             forcestop_sentinel_path,
             forcestop_cooldown_ms,
-            subsystems: SubsystemConfig::from_env(),
+            subsystems: SubsystemConfig::try_from_env()?,
         })
     }
 
