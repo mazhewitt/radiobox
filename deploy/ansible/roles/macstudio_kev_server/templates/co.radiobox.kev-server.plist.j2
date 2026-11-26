@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Managed by deploy/ansible/roles/macstudio_kev_server/templates/co.radiobox.kev-server.plist.j2
+  (openspec/changes/kev-ranker, design D7).
+
+  Kev-4B, the on-demand ranker's decision model. One instance serves the Pi
+  and the dev VM.
+
+  The daemon runs the interpreter of the environment the role synced. No
+  shell and no `uv run`: a login shell under launchd has no Homebrew PATH,
+  and the environment must not be re-resolved at start.
+
+  No UserName key: it runs as root, like co.radiobox.asr-server. Root daemons
+  are exempt from macOS local-network privacy.
+
+  The temperature and the API key are deliberately not set here. The
+  checkpoint carries the fitted temperature the ranker's thresholds were cut
+  on, and the orchestrator sends no key. Guarded by
+  deploy/_lib/tests/test_kev_server_plist.py.
+
+  HF_HUB_OFFLINE: the weights are downloaded by the role at pinned revisions;
+  a start never asks the Hub.
+-->
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>{{ radiobox_kev_launchd_label }}</string>
+
+    <key>ProgramArguments</key>
+    <array>
+        <string>{{ radiobox_kev_src_dir }}/.venv/bin/python</string>
+        <string>-m</string>
+        <string>kev.serve</string>
+        <string>--run</string>
+        <string>{{ radiobox_kev_adapter_repo }}@{{ radiobox_kev_adapter_revision }}</string>
+        <string>--host</string>
+        <string>{{ radiobox_kev_bind_host }}</string>
+        <string>--port</string>
+        <string>{{ radiobox_kev_port }}</string>
+    </array>
+
+    <key>WorkingDirectory</key>
+    <string>{{ radiobox_kev_src_dir }}</string>
+
+    <key>EnvironmentVariables</key>
+    <dict>
+        <key>HF_HOME</key>
+        <string>{{ radiobox_kev_hf_home }}</string>
+        <key>HF_HUB_OFFLINE</key>
+        <string>1</string>
+        <key>PYTHONUNBUFFERED</key>
+        <string>1</string>
+    </dict>
+
+    <key>RunAtLoad</key>
+    <true/>
+
+    <key>KeepAlive</key>
+    <true/>
+
+    <key>ProcessType</key>
+    <string>Interactive</string>
+
+    <key>StandardOutPath</key>
+    <string>{{ radiobox_kev_log_dir }}/radiobox-kev-server.out.log</string>
+
+    <key>StandardErrorPath</key>
+    <string>{{ radiobox_kev_log_dir }}/radiobox-kev-server.err.log</string>
+</dict>
+</plist>

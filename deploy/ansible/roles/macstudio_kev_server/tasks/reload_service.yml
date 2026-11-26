@@ -1,0 +1,22 @@
+---
+# Same bootout/bootstrap pattern as macstudio_asr_server: guarded with `when:`
+# rather than `meta: end_play`, so health_check.yml still runs when nothing
+# changed.
+
+- name: Bootout the existing LaunchDaemon (ignore if not loaded)
+  ansible.builtin.command:
+    cmd: "/bin/launchctl bootout system/{{ radiobox_kev_launchd_label }}"
+  register: bootout_result
+  failed_when:
+    - bootout_result.rc != 0
+    - "'No such process' not in bootout_result.stderr"
+    - "'Could not find specified service' not in bootout_result.stderr"
+    - "'in progress' not in bootout_result.stderr"
+  changed_when: bootout_result.rc == 0
+  when: radiobox_kev_source_changed or radiobox_kev_weights_changed or radiobox_kev_plist_changed
+
+- name: Bootstrap the LaunchDaemon from the installed plist
+  ansible.builtin.command:
+    cmd: "/bin/launchctl bootstrap system {{ radiobox_kev_launchd_plist_path }}"
+  changed_when: true
+  when: radiobox_kev_source_changed or radiobox_kev_weights_changed or radiobox_kev_plist_changed

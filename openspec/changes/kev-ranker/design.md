@@ -79,7 +79,19 @@ POST {RADIOBOX_KEV_URL}/v1/systemone
 }
 ```
 
-Reply: `{"answers": {"r": {"choice": "<title>|none", "probabilities": {"<title 1>": 0.71, …, "none": 0.12}}}, "latency_ms": 31}`. The top probability `p` is `probabilities[choice]`.
+Reply (read from `kev/serve.py` and `kev/api.py` at `0fe8fc97`, task 1.1):
+
+```
+{"model": "kev-latest",
+ "answers": {"r": {"type": "choice", "choice": "<title>|none", "confidence": 0.61,
+                   "probabilities": {"<title 1>": 0.71, …, "none": 0.12}}},
+ "usage": {"input_tokens": 212, "output_tokens": 38},
+ "latency_ms": 31}
+```
+
+The top probability `p` is `probabilities[choice]`. **`confidence` is not p.** It is `(p_max − 1/K) / (1 − 1/K)` for K options, so it moves with the length of the shortlist; the bands were cut on p, and the client must not read `confidence`. Probabilities are rounded to 4 decimals and keyed in the order the options were sent. `choice` is the first option with the highest probability.
+
+Other replies the client will see: 422 for a request Kev rejects (no options, more than 255 options, a body that does not fit the schema); 503 `the server is stopping` during shutdown; 401 only if the server was started with `KEV_API_KEY`, which this deployment does not set.
 
 Rules for the client:
 
@@ -136,14 +148,18 @@ This is `classify_llm_outcome` (`on_demand.rs:63-69`) unchanged, with Kev in Gem
 |---|---|
 | Unit | LaunchDaemon `co.radiobox.kev-server`, `RunAtLoad`, `KeepAlive` |
 | Runs as | root (no `UserName`), like `co.radiobox.asr-server` and `co.radiobox.corpus-replay` |
-| Command | `/bin/sh -lc 'export PATH="/opt/homebrew/bin:$PATH" HF_HOME=… HF_HUB_OFFLINE=1 && cd /usr/local/radiobox/kev && uv run --frozen python -m kev.serve --host 0.0.0.0 --port 8009 …'` |
-| Code | Kev checkout pinned to commit `0fe8fc97` (the measured one), under `/usr/local/radiobox/kev`, root-owned |
-| Weights | `jaredpalmer/kev-4b` at a pinned Hugging Face revision, downloaded once by the role into a fixed `HF_HOME`; served offline |
+| Command | `<src>/.venv/bin/python -m kev.serve --run jaredpalmer/kev-4b@<revision> --host 0.0.0.0 --port 8009`, working directory `<src>`, with `HF_HOME` and `HF_HUB_OFFLINE=1` in the plist's environment. The role runs `uv sync --frozen --extra serve` once; the daemon runs the synced interpreter. **Rejected (2026-11-26, task 1.3):** `/bin/sh -lc '… uv run …'`, the first draft. It needs a PATH export for Homebrew and a HOME for uv's cache under launchd, and it checks the environment against the lock at every start. |
+| Flags (task 1.1) | `kev.serve` takes `--run` (a local run directory or a Hub id, `@<revision>` pins it; default `runs/kev`), `--fallback`, `--host` (default `127.0.0.1`) and `--port` (default 8008). FastAPI and uvicorn are in the `serve` extra, so both `uv sync` and `uv run` need `--extra serve`. |
+| Temperature | No flag. The checkpoint carries its fitted temperature and the server applies it unless `KEV_TEMPERATURE` is set. The plist must not set `KEV_TEMPERATURE`. The served value is 2.406050072164233 (read from `GET /v1/models` on 2026-11-26); "2.41" is that number rounded, so every check allows ± 0.01. |
+| Health | No `/health` route. The routes are `POST /v1/systemone`, `POST /v1/systemone/permute`, `POST /v1/systemone/separate` and `GET /v1/models`. `GET /v1/models` is the health check: `{"models": [{"name": "kev-latest", "temperature": 2.41…, "run": …, "base": …, "backend": "mlx", "dtype": …, …}, {"name": "jev-latest", …}]}`. Both entries describe the same checkpoint; read `models[0].temperature` (a float, not rounded). |
+| Access | Open to the LAN: `KEV_API_KEY` is not set, as Ollama on the same host has no key. |
+| Code | Kev checkout pinned to commit `0fe8fc97` (the measured one) at `/usr/local/lib/radiobox-kev/src`, root-owned, with a uv-managed Python beside it. Not under `/usr/local/radiobox`: that directory belongs to the login user, and a root daemon must not execute files that user can replace. |
+| Weights | Two repositories, both downloaded once by the role into a fixed `HF_HOME` and served offline. The adapter and head: `jaredpalmer/kev-4b` at revision `6cfce5c2fa4b4bd64026336ab649c5ca78857d52` (the snapshot the Studio spike loaded on 2026-11-11). The base: `Qwen/Qwen3.5-4B-Base` at `1001bb4d826a52d1f399e183466143f4da7b741b`, which the adapter's own `training_config.json` names as `base_revision`, so pinning the adapter pins the base. Offline, the model card's `release_date` falls back to the cached file's date; nothing else asks the Hub. |
 | Port | 8009 on all interfaces (the spike's port) |
 | Logs | `/usr/local/var/log/radiobox-kev-server.{out,err}.log` |
 | Ansible | new role `macstudio_kev_server`, its own play in `deploy/ansible/macstudio.yml` (a play per role, because `reload_service.yml` ends the play when nothing changed) |
 
-Why root and an explicit PATH: a new ad-hoc-signed program run as a user on the Studio gets `EHOSTUNREACH` to LAN hosts (macOS local-network privacy), and root daemons are exempt. A launchd login shell does not load Homebrew, so `uv` is not on PATH unless the plist exports it (see `co.radiobox.corpus-replay.plist.j2`). Kev serves rather than calls out, but it runs as root so that it cannot be hit by the same privacy rule.
+Why root and an explicit PATH: a new ad-hoc-signed program run as a user on the Studio gets `EHOSTUNREACH` to LAN hosts (macOS local-network privacy), and root daemons are exempt. The daemon starts no shell, so the Homebrew PATH problem of the other Studio jobs (`co.radiobox.corpus-replay.plist.j2`) does not arise. Kev serves rather than calls out, but it runs as root so that it cannot be hit by the same privacy rule.
 
 Why one shared instance: Kev holds no state between calls, a call takes about 33 ms, and the overlap probe showed no slowdown. A second instance would cost another 9.3 GB. `make test-all` therefore sends real ranker calls to the prod Kev. That is the same sharing the dev VM already does with prod Ollama when it runs on the Studio.
 
@@ -210,4 +226,4 @@ Maz accepted the proposed default for each question below. Questions 1 to 3 were
 These two are facts to find, not decisions. The tasks named settle them.
 
 4. **Dev VM URL.** The VM now runs on the Studio. Is the Studio's LAN address (`192.168.1.117:8009`) reachable from the Fusion NAT guest, or should the VM use the NAT host address (`192.168.158.1:8009`), as `radiobox_asr_url` does? Checked in task 1.4. The `ci_vms` group (`group_vars/ci_vms.yml`) also needs a value or `gemma`.
-5. **Does `kev.serve` at `0fe8fc97` have a health route and the flags assumed in D7** (`--host`, `--port`, temperature)? Task 1.1 checks. If there is no `/health`, `GET /v1/models` is the health check.
+5. ~~Does `kev.serve` at `0fe8fc97` have a health route and the flags assumed in D7?~~ Answered 2026-11-26 by task 1.1 (D2 and D7 carry the detail): `--host` and `--port` exist; there is no temperature flag (the checkpoint's 2.41 applies unless `KEV_TEMPERATURE` is set); there is no `/health`, so `GET /v1/models` is the health check; the server needs the `serve` extra.

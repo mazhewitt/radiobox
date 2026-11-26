@@ -1,0 +1,19 @@
+---
+# Mac Studio Kev ranker role (openspec/changes/kev-ranker, design D7).
+# One Kev-4B instance, shared by the Pi and the dev VM. Idempotent: a second
+# run with nothing changed reloads nothing and still runs the health check.
+
+- name: Install or update the pinned Kev checkout and its environment
+  ansible.builtin.import_tasks: install_source.yml
+
+- name: Download the pinned weights
+  ansible.builtin.import_tasks: install_weights.yml
+
+- name: Install or update the LaunchDaemon plist
+  ansible.builtin.import_tasks: install_plist.yml
+
+- name: Reload the LaunchDaemon if anything changed
+  ansible.builtin.import_tasks: reload_service.yml
+
+- name: Confirm Kev answers at the pinned temperature
+  ansible.builtin.import_tasks: health_check.yml

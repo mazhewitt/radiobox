@@ -1,0 +1,34 @@
+---
+# Two Hugging Face repositories, each at one revision: the Kev adapter and
+# head, and the Qwen base the adapter was trained on. They are fetched with
+# Kev's own resolver, so the files are exactly the ones the server looks for
+# when it starts offline. The marker file names both revisions; a revision
+# bump downloads again.
+
+- name: Create the Hugging Face cache directory
+  ansible.builtin.file:
+    path: "{{ radiobox_kev_hf_home }}"
+    state: directory
+    owner: root
+    group: wheel
+    mode: "0755"
+
+# About 9 GB on first run.
+- name: Download the Kev adapter and its base model at the pinned revisions (one-shot)
+  ansible.builtin.shell:
+    cmd: >-
+      {{ radiobox_kev_src_dir }}/.venv/bin/python -c
+      "from kev.checkpoint import resolve_run;
+      print(resolve_run('{{ radiobox_kev_adapter_repo }}@{{ radiobox_kev_adapter_revision }}'));
+      print(resolve_run('{{ radiobox_kev_base_repo }}@{{ radiobox_kev_base_revision }}'))"
+      && touch {{ radiobox_kev_weights_marker }}
+    chdir: "{{ radiobox_kev_src_dir }}"
+    creates: "{{ radiobox_kev_weights_marker }}"
+  environment:
+    HF_HOME: "{{ radiobox_kev_hf_home }}"
+  register: kev_weights
+  timeout: 3600
+
+- name: Record whether the weights changed (drives reload_service)
+  ansible.builtin.set_fact:
+    radiobox_kev_weights_changed: "{{ kev_weights.changed }}"

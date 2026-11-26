@@ -1,0 +1,55 @@
+---
+# Kev is installed from source at one commit (the one the 2026-11-11 Studio
+# measurement ran) and its environment is built from the commit's own uv.lock.
+# Nothing here updates on its own: a new Kev is a new radiobox_kev_commit.
+#
+# Everything the daemon executes is root-owned under a root-owned directory.
+# /usr/local/radiobox belongs to the login user, so Kev does not go there.
+
+- name: Check that uv is installed
+  ansible.builtin.stat:
+    path: "{{ radiobox_kev_uv_bin }}"
+  register: kev_uv_stat
+
+- name: Fail when uv is missing
+  ansible.builtin.fail:
+    msg: "uv not found at {{ radiobox_kev_uv_bin }}. Install it with Homebrew (`brew install uv`) and re-run."
+  when: not kev_uv_stat.stat.exists
+
+- name: Create the Kev install directory
+  ansible.builtin.file:
+    path: "{{ radiobox_kev_install_dir }}"
+    state: directory
+    owner: root
+    group: wheel
+    mode: "0755"
+
+- name: Check out Kev at the pinned commit
+  ansible.builtin.git:
+    repo: "{{ radiobox_kev_repo_url }}"
+    dest: "{{ radiobox_kev_src_dir }}"
+    version: "{{ radiobox_kev_commit }}"
+    update: true
+  register: kev_checkout
+
+# uv prints "Audited N packages" when the environment already matches the
+# lock, and "Installed"/"Uninstalled" lines when it changed something.
+# The interpreter is uv-managed and kept beside the checkout, so a Homebrew
+# Python upgrade cannot break the environment.
+- name: Sync the environment from the lock, with the serve extra
+  ansible.builtin.command:
+    cmd: "{{ radiobox_kev_uv_bin }} sync --frozen --extra serve"
+    chdir: "{{ radiobox_kev_src_dir }}"
+  environment:
+    UV_PYTHON_PREFERENCE: only-managed
+    UV_PYTHON_INSTALL_DIR: "{{ radiobox_kev_install_dir }}/python"
+    UV_CACHE_DIR: "{{ radiobox_kev_install_dir }}/uv-cache"
+  register: kev_sync
+  changed_when: >-
+    'Installed' in (kev_sync.stderr + kev_sync.stdout)
+    or 'Uninstalled' in (kev_sync.stderr + kev_sync.stdout)
+    or 'Creating virtual environment' in (kev_sync.stderr + kev_sync.stdout)
+
+- name: Record whether the code or its environment changed (drives reload_service)
+  ansible.builtin.set_fact:
+    radiobox_kev_source_changed: "{{ kev_checkout.changed or kev_sync.changed }}"

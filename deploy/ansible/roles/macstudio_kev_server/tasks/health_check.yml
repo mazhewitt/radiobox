@@ -1,0 +1,48 @@
+---
+# kev.serve has no /health route. It binds its port only after the model is
+# loaded, so a listening port means the weights loaded offline, and
+# GET /v1/models then reports the temperature the probabilities are served at.
+
+- name: Wait for Kev to accept TCP on its port
+  ansible.builtin.wait_for:
+    host: "127.0.0.1"
+    port: "{{ radiobox_kev_port }}"
+    timeout: 300
+
+- name: Read the model card
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:{{ radiobox_kev_port }}/v1/models"
+    return_content: true
+  register: kev_models
+  retries: 5
+  delay: 2
+  until: kev_models.status == 200
+
+# The orchestrator's play and ask thresholds were cut on probabilities served
+# at this temperature. A different value moves every probability.
+- name: Assert Kev serves at the pinned temperature
+  ansible.builtin.assert:
+    that:
+      - (kev_models.json.models[0].temperature | float - radiobox_kev_temperature | float) | abs <= 0.01
+    fail_msg: >-
+      Kev serves at temperature {{ kev_models.json.models[0].temperature }},
+      expected {{ radiobox_kev_temperature }} (±0.01). Check that the plist does
+      not set KEV_TEMPERATURE and that the adapter revision is the pinned one.
+
+- name: Confirm the LaunchDaemon is loaded and report its PID
+  ansible.builtin.shell: |
+    /bin/launchctl print system/{{ radiobox_kev_launchd_label }} | awk '/^\tpid =/ {print $3}'
+  register: kev_pid
+  changed_when: false
+  failed_when: kev_pid.stdout | trim | length == 0
+
+- name: Kev server health summary
+  ansible.builtin.debug:
+    msg: |
+      Kev is up:
+        label       = {{ radiobox_kev_launchd_label }}
+        port        = {{ radiobox_kev_port }}
+        pid         = {{ kev_pid.stdout | trim }}
+        run         = {{ kev_models.json.models[0].run }}
+        backend     = {{ kev_models.json.models[0].backend }} ({{ kev_models.json.models[0].dtype }})
+        temperature = {{ kev_models.json.models[0].temperature }}

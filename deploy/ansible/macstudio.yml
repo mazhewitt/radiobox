@@ -58,3 +58,23 @@
 
   roles:
     - role: macstudio_corpus_replay
+
+# Kev-4B, the on-demand ranker's decision model (openspec/changes/kev-ranker).
+# Its own play, like the jobs above, so no other role's end_play can skip it.
+- name: Deploy the Kev ranker server to Mac Studio (LaunchDaemon)
+  hosts: "{{ target | default('mac_studios') }}"
+  gather_facts: true
+  become: true
+
+  pre_tasks:
+    - name: Confirm we can reach the host
+      ansible.builtin.wait_for_connection:
+        timeout: 30
+
+    - name: Confirm we are running on macOS (otherwise launchctl is wrong)
+      ansible.builtin.fail:
+        msg: "macstudio.yml targets macOS hosts only (found: {{ ansible_system }})."
+      when: ansible_system != 'Darwin'
+
+  roles:
+    - role: macstudio_kev_server

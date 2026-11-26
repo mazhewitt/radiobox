@@ -110,3 +110,33 @@ radiobox_corpus_replay_hour: 7
 radiobox_corpus_replay_minute: 0
 radiobox_corpus_replay_launchd_label: "co.radiobox.corpus-replay"
 radiobox_corpus_replay_launchd_plist_path: "/Library/LaunchDaemons/{{ radiobox_corpus_replay_launchd_label }}.plist"
+
+# Kev ranker (openspec/changes/kev-ranker, design D7): one Kev-4B instance on
+# the Studio, called by the Pi and the dev VM for the on-demand ranker.
+# Code, weights and temperature are pinned together: the orchestrator's play
+# and ask thresholds were cut on this commit serving these weights at this
+# temperature (the 2026-11-11 Studio measurement). Change one and the
+# thresholds need measuring again.
+radiobox_kev_repo_url: "https://github.com/jaredpalmer/kev"
+radiobox_kev_commit: "0fe8fc97c2bcc247fa3efb6e5c32af4e99770e91"
+radiobox_kev_adapter_repo: "jaredpalmer/kev-4b"
+radiobox_kev_adapter_revision: "6cfce5c2fa4b4bd64026336ab649c5ca78857d52"
+# The adapter's training_config.json names this base revision itself; it is
+# repeated here so the role can download it before the first offline start.
+radiobox_kev_base_repo: "Qwen/Qwen3.5-4B-Base"
+radiobox_kev_base_revision: "1001bb4d826a52d1f399e183466143f4da7b741b"
+# The checkpoint's fitted temperature. Asserted by the role's health check
+# and by the orchestrator's probe; never passed to the server.
+radiobox_kev_temperature: 2.41
+radiobox_kev_bind_host: "0.0.0.0"
+radiobox_kev_port: 8009
+radiobox_kev_uv_bin: "/opt/homebrew/bin/uv"
+# Root-owned, under root-owned parents. Not /usr/local/radiobox, which
+# belongs to the login user.
+radiobox_kev_install_dir: "/usr/local/lib/radiobox-kev"
+radiobox_kev_src_dir: "{{ radiobox_kev_install_dir }}/src"
+radiobox_kev_hf_home: "/usr/local/var/radiobox/kev-hf"
+radiobox_kev_weights_marker: "{{ radiobox_kev_hf_home }}/.weights-{{ radiobox_kev_adapter_revision[:12] }}-{{ radiobox_kev_base_revision[:12] }}"
+radiobox_kev_log_dir: "{{ radiobox_asr_log_dir }}"
+radiobox_kev_launchd_label: "co.radiobox.kev-server"
+radiobox_kev_launchd_plist_path: "/Library/LaunchDaemons/{{ radiobox_kev_launchd_label }}.plist"
