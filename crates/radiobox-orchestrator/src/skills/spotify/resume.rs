@@ -82,6 +82,7 @@ pub(super) async fn try_resume_bare_play(
         uri: last.uri.clone(),
         name: last.name.clone(),
         kind: last.kind.clone(),
+        album_uri: None,
     };
     lookup_device_and_play(ctx, spotify, &search, "Spotify").await?;
 

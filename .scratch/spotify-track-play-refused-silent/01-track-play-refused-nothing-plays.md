@@ -98,3 +98,39 @@ The spoken error for this case was the generic "Spotify isn't reachable". Reword
     is accepted: the 5 s confirmation wait runs before the retry.
   - **The live test runs in the Pi window of Wednesday 2026-11-25 evening**, straight
     after the deploy and `verify-pi`.
+
+- 2026-11-26 (claude): deployed and tested live. Maz opened the window ("no one home").
+  `make update-pi` from a clean workspace at `6a73ef39` (orchestrator image `9ae2962`),
+  exit 0; `make verify-pi` 90 ok, 0 failed. Times UTC.
+
+  | Time | Request (`POST /mcp/tools/play_spotify`) | Result |
+  |---|---|---|
+  | 09:12:42 | `{"track":"generals and majors","artist":"xtc"}`, librespot idle and session-less | search right; play 403; librespot `400 Bad Request` / `context is not available`; **502 `spotify_play_failed`** after 22 s (10 s librespot reconnect, 5 s confirmation) |
+  | 09:13:42 | the same, librespot now holding a session (the transfer had restored the last one, paused) | identical failure, 8.6 s |
+  | 09:14:22 | `{"album":"black sea","artist":"xtc"}` (the track's album, as a context) | **playing** in 0.6 s; paused by hand at 09:14:34 |
+
+  What this settles:
+  - **Defect 1 is fixed in prod.** A refused play that never starts is reported as a
+    failure, with the new log line "play returned 403 Restriction violated and librespot
+    never reported playing".
+  - **Defect 2 is not session state and not a passing fault.** The `uris: [track]` play
+    has now failed four times out of four since 11-23, with and without a session.
+    Context plays work. So something changed on Spotify's side after the one success of
+    10-10, for this librespot build (0.8.0, image `bookworm-2026-03-14`).
+  - **Step 2 could not be run by curl.** The Pi's token file holds only the refresh
+    token, and refreshing it outside the orchestrator risks the rotating-token
+    revocation of `spotify-token-revocation-rootcause`. What was run instead is the
+    album as a plain context (third row). The `offset` half is untested.
+
+  Next, built the same day as the decision of 2026-11-24 says (fallback only): when a
+  track play (`uris`) is answered 403 "Restriction violated" and the search result
+  carried the track's album, the orchestrator plays the album as the context with
+  `offset: {uri: <track>}`. Difference from the decision as recorded (claude's call):
+  the retry is sent at once, not after the 5 s confirmation wait, and the confirmation
+  rule is applied to the retry's answer. Reason: the `uris` play now fails every time,
+  so waiting first would put about 5 s of silence before every single song. If the
+  first play had in fact started (the harmless 403 of 09-20 and 09-21), the retry
+  restarts the same track within a second.
+  Open for Maz: with four failures in four, the album route could be the first choice
+  for tracks, not the fallback. That saves one refused request per song and nothing
+  else, so it is left as decided.

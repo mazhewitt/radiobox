@@ -976,7 +976,8 @@ async fn refused_play_that_never_starts_says_spotify_would_not_play_it() {
         .and(path("/v1/search"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
             "tracks": {"items": [
-                {"uri": "spotify:track:GAM", "name": "Generals And Majors"}
+                {"uri": "spotify:track:GAM", "name": "Generals And Majors",
+                 "album": {"uri": "spotify:album:BLACKSEA", "name": "Black Sea"}}
             ]}
         })))
         .mount(&api)
@@ -996,7 +997,8 @@ async fn refused_play_that_never_starts_says_spotify_would_not_play_it() {
         .respond_with(ResponseTemplate::new(403).set_body_string(
             r#"{"error":{"status":403,"message":"Player command failed: Restriction violated","reason":"UNKNOWN"}}"#,
         ))
-        .expect(1)
+        // The `uris` play and its album retry are both refused.
+        .expect(2)
         .mount(&api)
         .await;
 

@@ -376,6 +376,8 @@ When a **user-initiated** `play_spotify` finds no device named `Radiobox` in `GE
 
 A `403` "Restriction violated" answer to `PUT /v1/me/player/play` SHALL NOT by itself decide the outcome of a play: Spotify gives it both when playback starts anyway (a play issued just after librespot restarted) and when librespot could not load the item. The play SHALL count as started only once librespot reports `playing` at or after the start of that play, within a bounded confirmation window (default 5 s, the auto-resume confirmation window). Without that report the play SHALL be treated as a rejected play: no success is reported, the device is not remembered as the playing device, and the user hears the same spoken error as for any other rejected play: "Sorry, Spotify wouldn't play that." The Spotify-unreachable wording is reserved for requests Spotify did not answer, or answered with a `5xx`.
 
+A single track is played as `uris: [<track>]`. When that play is answered `403` "Restriction violated" and the track's album is known from the search result, the orchestrator SHALL retry the play once, at once (without waiting the confirmation window first), on the same device as `{ "context_uri": "<album>", "offset": { "uri": "<track>" } }`. The retry's answer SHALL be judged by the same rules as any play, including the confirmation rule for a `403` "Restriction violated". No other kind of play, no other failure, and no track whose album is not known (a remembered item replayed by URI) is retried this way. After the track the album carries on.
+
 #### Scenario: Device lookup precedes every play
 
 - **WHEN** the orchestrator dispatches `play_spotify(query)`
@@ -432,6 +434,20 @@ A `403` "Restriction violated" answer to `PUT /v1/me/player/play` SHALL NOT by i
 - **THEN** the play fails as a rejected play (`spotify_play_failed` on the MCP surface; on the voice path the user hears "Sorry, Spotify wouldn't play that.", not the Spotify-unreachable error, because Spotify answered)
 - **AND** no success is reported for the turn
 - **AND** `Radiobox` is not remembered as the device the play started on
+
+#### Scenario: A refused track play is retried as its album and plays
+
+- **GIVEN** the search picked a track whose album is known, and the transfer to `Radiobox` is accepted
+- **WHEN** `PUT /v1/me/player/play` with `uris: [<track>]` answers `403` "Restriction violated"
+- **THEN** the orchestrator at once sends one more `PUT /v1/me/player/play` on the same device with `{ "context_uri": "<album>", "offset": { "uri": "<track>" } }`
+- **AND** when that is accepted the play succeeds, `Radiobox` is remembered as the device the play started on, and the result names the track that was asked for
+
+#### Scenario: A refused track play whose retry is also refused is a failure
+
+- **GIVEN** the search picked a track whose album is known, and the transfer to `Radiobox` is accepted
+- **WHEN** the `uris` play and its album retry both answer `403` "Restriction violated"
+- **AND** librespot does not report `playing` within the confirmation window
+- **THEN** exactly two play requests were sent and the play fails as a rejected play, as in "A refused play that never starts is a failure"
 
 ### Requirement: Spotify next and previous on the named Connect device
 

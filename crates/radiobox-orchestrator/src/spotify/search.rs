@@ -41,12 +41,18 @@ struct RawTrack {
     #[serde(default)]
     #[allow(dead_code)]
     artists: Vec<RawArtistRef>,
-    /// Deserialised-but-unread until `04-spotify-side` §B (resolve by
-    /// description: "the Doors album with Riders on the Storm on it" →
-    /// top track → `track.album.uri` → play).
+    /// The track's album: the fallback context when Spotify refuses the
+    /// track's own play (see [`SearchResult::album_uri`]).
     #[serde(default)]
-    #[allow(dead_code)]
     album: Option<RawAlbumRef>,
+}
+
+/// A track's album URI, if the search result carried one.
+fn track_album_uri(t: &RawTrack) -> Option<String> {
+    t.album
+        .as_ref()
+        .map(|a| a.uri.clone())
+        .filter(|uri| !uri.is_empty())
 }
 
 /// Nested artist reference carried by track and album objects.
@@ -67,7 +73,6 @@ struct RawAlbumRef {
     #[allow(dead_code)]
     name: String,
     #[serde(default)]
-    #[allow(dead_code)]
     uri: String,
 }
 
@@ -311,9 +316,8 @@ fn resolve_outcome(parsed: SearchResponse, q: &StructuredQuery) -> SearchOutcome
     if has_value(&q.track) {
         if let Some(t) = tracks.first() {
             return SearchOutcome::Pick(SearchResult {
-                uri: t.uri.clone(),
-                name: t.name.clone(),
-                kind: ContextKind::Track,
+                album_uri: track_album_uri(t),
+                ..SearchResult::new(t.uri.clone(), t.name.clone(), ContextKind::Track)
             });
         }
         return SearchOutcome::Empty;
@@ -322,11 +326,11 @@ fn resolve_outcome(parsed: SearchResponse, q: &StructuredQuery) -> SearchOutcome
     // 2. Album field set → top album.
     if has_value(&q.album) {
         if let Some(a) = albums.first() {
-            return SearchOutcome::Pick(SearchResult {
-                uri: a.uri.clone(),
-                name: a.name.clone(),
-                kind: ContextKind::Album,
-            });
+            return SearchOutcome::Pick(SearchResult::new(
+                a.uri.clone(),
+                a.name.clone(),
+                ContextKind::Album,
+            ));
         }
         return SearchOutcome::Empty;
     }
@@ -336,11 +340,11 @@ fn resolve_outcome(parsed: SearchResponse, q: &StructuredQuery) -> SearchOutcome
     //    `album` (per add-spotify-podcasts task 1.4).
     if has_value(&q.show) {
         if let Some(s) = shows.first() {
-            return SearchOutcome::Pick(SearchResult {
-                uri: s.uri.clone(),
-                name: s.name.clone(),
-                kind: ContextKind::Show,
-            });
+            return SearchOutcome::Pick(SearchResult::new(
+                s.uri.clone(),
+                s.name.clone(),
+                ContextKind::Show,
+            ));
         }
         return SearchOutcome::Empty;
     }
@@ -355,17 +359,16 @@ fn resolve_outcome(parsed: SearchResponse, q: &StructuredQuery) -> SearchOutcome
         && (has_value(&q.genre) || has_value(&q.year))
     {
         if let Some(a) = albums.first() {
-            return SearchOutcome::Pick(SearchResult {
-                uri: a.uri.clone(),
-                name: a.name.clone(),
-                kind: ContextKind::Album,
-            });
+            return SearchOutcome::Pick(SearchResult::new(
+                a.uri.clone(),
+                a.name.clone(),
+                ContextKind::Album,
+            ));
         }
         if let Some(t) = tracks.first() {
             return SearchOutcome::Pick(SearchResult {
-                uri: t.uri.clone(),
-                name: t.name.clone(),
-                kind: ContextKind::Track,
+                album_uri: track_album_uri(t),
+                ..SearchResult::new(t.uri.clone(), t.name.clone(), ContextKind::Track)
             });
         }
         return SearchOutcome::Empty;
@@ -378,18 +381,18 @@ fn resolve_outcome(parsed: SearchResponse, q: &StructuredQuery) -> SearchOutcome
             .iter()
             .find(|p| p.owner.as_ref().is_some_and(|o| o.id == "spotify"))
         {
-            return SearchOutcome::Pick(SearchResult {
-                uri: p.uri.clone(),
-                name: p.name.clone(),
-                kind: ContextKind::Playlist,
-            });
+            return SearchOutcome::Pick(SearchResult::new(
+                p.uri.clone(),
+                p.name.clone(),
+                ContextKind::Playlist,
+            ));
         }
         if let Some(p) = playlists.first() {
-            return SearchOutcome::Pick(SearchResult {
-                uri: p.uri.clone(),
-                name: p.name.clone(),
-                kind: ContextKind::Playlist,
-            });
+            return SearchOutcome::Pick(SearchResult::new(
+                p.uri.clone(),
+                p.name.clone(),
+                ContextKind::Playlist,
+            ));
         }
         return SearchOutcome::Empty;
     }
@@ -411,11 +414,11 @@ fn resolve_outcome(parsed: SearchResponse, q: &StructuredQuery) -> SearchOutcome
             .iter()
             .find(|a| normalise_for_match(&a.name) == normalised_q)
         {
-            return SearchOutcome::Pick(SearchResult {
-                uri: a.uri.clone(),
-                name: a.name.clone(),
-                kind: ContextKind::Artist,
-            });
+            return SearchOutcome::Pick(SearchResult::new(
+                a.uri.clone(),
+                a.name.clone(),
+                ContextKind::Artist,
+            ));
         }
         // No exact hit on an artist request: the most popular Double
         // Metaphone sound-alike ("love cat" → Luvcat). Voice has no
@@ -437,36 +440,36 @@ fn resolve_outcome(parsed: SearchResponse, q: &StructuredQuery) -> SearchOutcome
             })
             .max_by_key(|(i, a)| (a.popularity.unwrap_or(0), std::cmp::Reverse(*i)))
         {
-            return SearchOutcome::PhoneticArtist(SearchResult {
-                uri: a.uri.clone(),
-                name: a.name.clone(),
-                kind: ContextKind::Artist,
-            });
+            return SearchOutcome::PhoneticArtist(SearchResult::new(
+                a.uri.clone(),
+                a.name.clone(),
+                ContextKind::Artist,
+            ));
         }
     }
     if let Some(p) = playlists
         .iter()
         .find(|p| p.owner.as_ref().is_some_and(|o| o.id == "spotify"))
     {
-        return SearchOutcome::Pick(SearchResult {
-            uri: p.uri.clone(),
-            name: p.name.clone(),
-            kind: ContextKind::Playlist,
-        });
+        return SearchOutcome::Pick(SearchResult::new(
+            p.uri.clone(),
+            p.name.clone(),
+            ContextKind::Playlist,
+        ));
     }
     if let Some(a) = albums.first() {
-        return SearchOutcome::Pick(SearchResult {
-            uri: a.uri.clone(),
-            name: a.name.clone(),
-            kind: ContextKind::Album,
-        });
+        return SearchOutcome::Pick(SearchResult::new(
+            a.uri.clone(),
+            a.name.clone(),
+            ContextKind::Album,
+        ));
     }
     if let Some(p) = playlists.first() {
-        return SearchOutcome::Pick(SearchResult {
-            uri: p.uri.clone(),
-            name: p.name.clone(),
-            kind: ContextKind::Playlist,
-        });
+        return SearchOutcome::Pick(SearchResult::new(
+            p.uri.clone(),
+            p.name.clone(),
+            ContextKind::Playlist,
+        ));
     }
 
     SearchOutcome::Empty

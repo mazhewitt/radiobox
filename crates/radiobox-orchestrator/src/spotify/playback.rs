@@ -63,6 +63,25 @@ impl SpotifyClient {
         kind: &ContextKind,
         device: &DeviceInfo,
     ) -> Result<(), SpotifyError> {
+        self.play_with_album_fallback(context_uri, kind, device, None)
+            .await
+    }
+
+    /// [`Self::play_context`], plus one fallback for a track play: when the
+    /// `uris` play is answered 403 "Restriction violated" and the track's
+    /// album is known, it is retried at once — without waiting the
+    /// confirmation window — as the album context starting at the track
+    /// (`.scratch/spotify-track-play-refused-silent/01`: librespot 0.8.0
+    /// stopped starting single-track plays on 2026-11-23, album contexts
+    /// still start). The retry's answer is judged by the same rules as any
+    /// play. No other kind, and no other failure, is retried.
+    pub async fn play_with_album_fallback(
+        &self,
+        context_uri: &str,
+        kind: &ContextKind,
+        device: &DeviceInfo,
+        track_album_uri: Option<&str>,
+    ) -> Result<(), SpotifyError> {
         // Baseline for confirming a refused play (below). Taken before the
         // transfer so a `playing` that beats either response counts, and one
         // from an earlier session cannot.
@@ -121,6 +140,60 @@ impl SpotifyClient {
         };
         let path = format!("/v1/me/player/play?device_id={}", urlencode(&device.id));
         let resp = self.api_request(Method::PUT, &path, Some(body)).await?;
+        let album = track_album_uri.filter(|_| matches!(kind, ContextKind::Track));
+        let resp = match album {
+            Some(album_uri) if resp.status() == StatusCode::FORBIDDEN => {
+                let text = resp.text().await.unwrap_or_default();
+                if !is_benign_restriction(StatusCode::FORBIDDEN, &text) {
+                    return Err(SpotifyError::Rejected {
+                        status: StatusCode::FORBIDDEN.as_u16(),
+                        body: text,
+                    });
+                }
+                warn!(
+                    target: "spotify",
+                    status = 403u16,
+                    uri = context_uri,
+                    album_uri,
+                    body = %text,
+                    "track play returned 403 Restriction violated — retrying at once as its album with the track as the offset"
+                );
+                let body = serde_json::json!({
+                    "context_uri": album_uri,
+                    "offset": { "uri": context_uri },
+                });
+                let resp = self.api_request(Method::PUT, &path, Some(body)).await?;
+                let result = self
+                    .judge_play(resp, started_at, &ContextKind::Album, album_uri, device)
+                    .await;
+                match &result {
+                    Ok(()) => {
+                        info!(target: "spotify", uri = context_uri, album_uri, "track play fallback to album context started")
+                    }
+                    Err(err) => {
+                        info!(target: "spotify", uri = context_uri, album_uri, error = %err, "track play fallback to album context failed")
+                    }
+                }
+                return result;
+            }
+            _ => resp,
+        };
+        self.judge_play(resp, started_at, kind, context_uri, device)
+            .await
+    }
+
+    /// The answer to a play step (`PUT /v1/me/player/play`): 2xx is started;
+    /// 404, 5xx and other refusals are errors; a 403 "Restriction violated"
+    /// is started only once librespot reports `playing` at or after
+    /// `started_at`, within the confirmation window.
+    async fn judge_play(
+        &self,
+        resp: reqwest::Response,
+        started_at: Instant,
+        kind: &ContextKind,
+        context_uri: &str,
+        device: &DeviceInfo,
+    ) -> Result<(), SpotifyError> {
         let status = resp.status();
         if status.is_success() || status == StatusCode::NO_CONTENT {
             self.remember_played_device(device);
@@ -491,3 +564,7 @@ mod tests;
 #[cfg(test)]
 #[path = "playback_routing_order_tests.rs"]
 mod routing_order_tests;
+
+#[cfg(test)]
+#[path = "playback_track_fallback_tests.rs"]
+mod track_fallback_tests;

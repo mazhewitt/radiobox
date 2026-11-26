@@ -11,7 +11,7 @@ use radiobox_orchestrator::config::Config;
 use radiobox_orchestrator::{http, server::ServerState};
 use serde_json::{json, Value};
 use tempfile::TempDir;
-use wiremock::matchers::{method, path};
+use wiremock::matchers::{body_json, method, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 fn test_config() -> Config {
@@ -246,6 +246,7 @@ async fn play_spotify_play_call_5xx_returns_502_spotify_play_failed() {
 }
 
 // spec: spotify-playback/a-refused-play-that-never-starts-is-a-failure
+// spec: spotify-playback/a-refused-track-play-whose-retry-is-also-refused-is-a-failure
 #[tokio::test]
 async fn play_spotify_play_403_with_no_playback_returns_502_spotify_play_failed() {
     // Pi, 2026-11-23: the play call answered 403 "Restriction violated",
@@ -257,7 +258,8 @@ async fn play_spotify_play_403_with_no_playback_returns_502_spotify_play_failed(
         .and(path("/v1/search"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
             "tracks": {"items": [
-                {"uri": "spotify:track:GAM", "name": "Generals And Majors"}
+                {"uri": "spotify:track:GAM", "name": "Generals And Majors",
+                 "album": {"uri": "spotify:album:BLACKSEA", "name": "Black Sea"}}
             ]}
         })))
         .mount(&api)
@@ -279,6 +281,8 @@ async fn play_spotify_play_403_with_no_playback_returns_502_spotify_play_failed(
         .respond_with(ResponseTemplate::new(403).set_body_string(
             r#"{"error":{"status":403,"message":"Player command failed: Restriction violated","reason":"UNKNOWN"}}"#,
         ))
+        // The `uris` play and its album retry are both refused.
+        .expect(2)
         .mount(&api)
         .await;
     let base = spawn_with_spotify(&dir, &accounts, api.uri()).await;
@@ -292,6 +296,75 @@ async fn play_spotify_play_403_with_no_playback_returns_502_spotify_play_failed(
     assert_eq!(body["ok"], false);
     assert_eq!(body["tool"], "play_spotify");
     assert_eq!(body["error"]["kind"], "spotify_play_failed");
+}
+
+// spec: spotify-playback/a-refused-track-play-is-retried-as-its-album-and-plays
+#[tokio::test]
+async fn play_spotify_refused_track_play_retried_as_album_plays_and_names_the_track() {
+    // Pi, 2026-11-23..26: `uris: [track]` is refused every time; the same
+    // album as a context starts. The retry starts the album at the track,
+    // and the answer still describes the track the user asked for.
+    let dir = TempDir::new().unwrap();
+    let accounts = MockServer::start().await;
+    let api = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/v1/search"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "tracks": {"items": [
+                {"uri": "spotify:track:GAM", "name": "Generals And Majors",
+                 "album": {"uri": "spotify:album:BLACKSEA", "name": "Black Sea"}}
+            ]}
+        })))
+        .mount(&api)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/v1/me/player/devices"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"devices": [
+            {"id": "kitchen-id", "name": "Radiobox", "is_active": false, "type": "Speaker"}
+        ]})))
+        .mount(&api)
+        .await;
+    Mock::given(method("PUT"))
+        .and(path("/v1/me/player"))
+        .respond_with(ResponseTemplate::new(204))
+        .mount(&api)
+        .await;
+    Mock::given(method("PUT"))
+        .and(path("/v1/me/player/play"))
+        .and(body_json(json!({ "uris": ["spotify:track:GAM"] })))
+        .respond_with(ResponseTemplate::new(403).set_body_string(
+            r#"{"error":{"status":403,"message":"Player command failed: Restriction violated","reason":"UNKNOWN"}}"#,
+        ))
+        .expect(1)
+        .mount(&api)
+        .await;
+    Mock::given(method("PUT"))
+        .and(path("/v1/me/player/play"))
+        .and(query_param("device_id", "kitchen-id"))
+        .and(body_json(json!({
+            "context_uri": "spotify:album:BLACKSEA",
+            "offset": { "uri": "spotify:track:GAM" },
+        })))
+        .respond_with(ResponseTemplate::new(204))
+        .expect(1)
+        .mount(&api)
+        .await;
+    let base = spawn_with_spotify(&dir, &accounts, api.uri()).await;
+    let (status, body) = json_post(
+        &base,
+        "/mcp/tools/play_spotify",
+        json!({ "track": "generals and majors", "artist": "xtc", "heard_text": "play generals and majors by xtc on spotify" }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "body: {body}");
+    let result = &body["result"];
+    assert_eq!(result["state"], "playing", "body: {body}");
+    assert_eq!(result["context_type"], "track", "body: {body}");
+    assert_eq!(result["context_uri"], "spotify:track:GAM", "body: {body}");
+    assert_eq!(
+        result["context_name"], "Generals And Majors",
+        "body: {body}"
+    );
 }
 
 /// Like `spawn_with_spotify` but with a resolver URL and the `ServerState`

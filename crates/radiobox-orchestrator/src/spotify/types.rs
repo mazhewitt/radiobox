@@ -191,6 +191,23 @@ pub struct SearchResult {
     pub uri: String,
     pub name: String,
     pub kind: ContextKind,
+    /// A track pick's album, from the search result. The fallback context
+    /// when Spotify refuses the track's own play
+    /// (`SpotifyClient::play_with_album_fallback`). `None` for every other
+    /// kind, and for a track known only by its URI (a remembered item).
+    pub album_uri: Option<String>,
+}
+
+impl SearchResult {
+    /// A pick with no fallback album.
+    pub fn new(uri: String, name: String, kind: ContextKind) -> Self {
+        Self {
+            uri,
+            name,
+            kind,
+            album_uri: None,
+        }
+    }
 }
 
 /// Pure-heuristic search result. Spotify's relevance ranking is the

@@ -249,7 +249,12 @@ pub(super) async fn lookup_device_and_play(
     // Pass `search.kind` so play_context picks the right body shape
     // (uris=[...] for Track/Episode, context_uri=... for everything else).
     if let Err(err) = spotify
-        .play_context(&search.uri, &search.kind, &device)
+        .play_with_album_fallback(
+            &search.uri,
+            &search.kind,
+            &device,
+            search.album_uri.as_deref(),
+        )
         .await
     {
         match err {

@@ -116,6 +116,7 @@ impl SpotifyClient {
             uri: ep.uri,
             name: ep.name,
             kind: ContextKind::Episode,
+            album_uri: None,
         }))
     }
 }
@@ -403,6 +404,7 @@ mod tests {
             uri: "spotify:show:HARDFORK".into(),
             name: "Hard Fork".into(),
             kind: ContextKind::Show,
+            album_uri: None,
         };
         let result =
             crate::skills::spotify::episodes::expand_show_to_latest_episode(&client, show_pick)
@@ -428,6 +430,7 @@ mod tests {
             uri: "spotify:show:HARDFORK".into(),
             name: "Hard Fork".into(),
             kind: ContextKind::Show,
+            album_uri: None,
         };
         let result =
             crate::skills::spotify::episodes::expand_show_to_latest_episode(&client, show_pick)
@@ -451,6 +454,7 @@ mod tests {
             uri: "spotify:show:HARDFORK".into(),
             name: "Hard Fork".into(),
             kind: ContextKind::Show,
+            album_uri: None,
         };
         let result =
             crate::skills::spotify::episodes::expand_show_to_latest_episode(&client, show_pick)
@@ -471,6 +475,7 @@ mod tests {
             uri: "spotify:album:SOMEALBUM".into(),
             name: "Some Album".into(),
             kind: ContextKind::Album,
+            album_uri: None,
         };
         let result =
             crate::skills::spotify::episodes::expand_show_to_latest_episode(&client, album_pick)
@@ -496,6 +501,7 @@ mod tests {
             uri: "spotify:show:HARDFORK".into(),
             name: "Hard Fork".into(),
             kind: ContextKind::Show,
+            album_uri: None,
         }
     }
 

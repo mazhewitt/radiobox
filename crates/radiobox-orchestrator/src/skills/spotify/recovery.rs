@@ -106,7 +106,12 @@ pub(super) async fn recover_drifted_play(
         .await;
     match device {
         Some(device) => match spotify
-            .play_context(&search.uri, &search.kind, &device)
+            .play_with_album_fallback(
+                &search.uri,
+                &search.kind,
+                &device,
+                search.album_uri.as_deref(),
+            )
             .await
         {
             Ok(()) => Ok(()),
