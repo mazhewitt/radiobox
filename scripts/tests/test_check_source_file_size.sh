@@ -401,12 +401,19 @@ if command -v jj >/dev/null 2>&1; then
   mkbaseline "$P"
   ( cd "$P" && jj commit -m fixture >/dev/null 2>&1 )
   W="$TMP/jj-workspace"
-  ( cd "$P" && jj workspace add "$W" >/dev/null 2>&1 )
+  # jj 0.47 (seen 2026-11-25) gives a workspace its own Git worktree by
+  # default, so it has a .git file after all. `--no-colocate` keeps the old
+  # layout, which every workspace made by an earlier jj still has.
+  jj_ws_flags=()
+  if jj workspace add --help 2>/dev/null | grep -q -- '--no-colocate'; then
+    jj_ws_flags=(--no-colocate)
+  fi
+  ( cd "$P" && jj workspace add "${jj_ws_flags[@]}" "$W" >/dev/null 2>&1 )
 
   if [[ -e "$W/.git" ]]; then
     bad "fixture invalid: jj workspace unexpectedly has a .git"
   else
-    ok "fixture: the jj workspace has no .git (matches the real deploy tree)"
+    ok "fixture: the jj workspace has no .git (the layout before jj 0.47)"
   fi
 
   out="$(gate "$W" 2>&1)"; rc=$?
@@ -416,6 +423,21 @@ if command -v jj >/dev/null 2>&1; then
     ok "the gate enumerates and fails on an over-bound file inside a jj workspace"
   else
     bad "gate should have caught big.rs in a jj workspace; rc=$rc out=$out"
+  fi
+
+  # The layout a deploy workspace gets from jj 0.47 on: .git is a file that
+  # points at a worktree. The gate must enumerate there too.
+  if [[ ${#jj_ws_flags[@]} -gt 0 ]]; then
+    WC="$TMP/jj-workspace-colocated"
+    ( cd "$P" && jj workspace add --colocate "$WC" >/dev/null 2>&1 )
+    out="$(gate "$WC" 2>&1)"; rc=$?
+    if [[ -f "$WC/.git" ]] && [[ $rc -ne 0 ]] && grep -q 'crates/demo/src/big.rs' <<<"$out"; then
+      ok "the gate enumerates and fails on an over-bound file inside a colocated jj workspace"
+    else
+      bad "gate should have caught big.rs in a colocated jj workspace; rc=$rc out=$out"
+    fi
+  else
+    echo "SKIP colocated jj workspace (this jj cannot colocate a workspace)"
   fi
 else
   echo "SKIP jj workspace enumeration (jj not installed)"

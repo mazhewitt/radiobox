@@ -255,14 +255,55 @@ class JjBackendEquivalenceTests(_RepoFixture):
         subprocess.run(["jj", "git", "init", "--colocate"], cwd=root,
                        check=True, capture_output=True)
 
-    def make_jj_workspace(self, root: Path) -> Path:
-        """A `jj workspace add` checkout: has .jj, has NO .git."""
+    @staticmethod
+    def jj_colocates_workspaces() -> bool:
+        """jj 0.47 (seen 2026-11-25) gives a workspace of a colocated repo its
+        own Git worktree by default, so it has a `.git` file after all. Older
+        jj has no such flag and never writes one."""
+        out = subprocess.run(["jj", "workspace", "add", "--help"],
+                             capture_output=True, text=True).stdout
+        return "--no-colocate" in out
+
+    def make_jj_workspace(self, root: Path, colocated: bool = False) -> Path:
+        """A `jj workspace add` checkout. By default the layout with .jj and
+        NO .git (every jj before 0.47, and `--no-colocate` since)."""
         self.colocate(root)
         ws = Path(tempfile.mkdtemp()) / "ws"
         self.addCleanup(shutil.rmtree, ws.parent, ignore_errors=True)
-        subprocess.run(["jj", "workspace", "add", "--revision", "main", str(ws)],
+        flags = []
+        if self.jj_colocates_workspaces():
+            flags = ["--colocate"] if colocated else ["--no-colocate"]
+        elif colocated:
+            self.skipTest("this jj cannot colocate a workspace")
+        subprocess.run(["jj", "workspace", "add", *flags, "--revision", "main", str(ws)],
                        cwd=root, check=True, capture_output=True)
         return ws
+
+    def test_colocated_workspace_resolves_through_its_git_worktree(self):
+        # The layout a deploy workspace gets from jj 0.47 on: `.git` is a file
+        # pointing at a worktree of the main repo, so detect_vcs picks git.
+        # The tags must be the same ones the main checkout computes.
+        root = self.build_git_repo()
+        expected = source_rev.resolve(root, REAL_SERVICE_PATHS)
+        ws = self.make_jj_workspace(root, colocated=True)
+
+        self.assertTrue((ws / ".git").is_file(), "fixture must be a colocated workspace")
+        self.assertEqual(source_rev.detect_vcs(ws), "git")
+
+        actual = source_rev.resolve(ws, REAL_SERVICE_PATHS)
+        self.assertEqual(actual["head"], expected["head"])
+        for service in REAL_SERVICE_PATHS:
+            with self.subTest(service=service):
+                self.assertEqual(
+                    actual["services"][service]["commit"],
+                    expected["services"][service]["commit"],
+                )
+                self.assertFalse(actual["services"][service]["dirty"])
+
+        _write(ws, "tts/Containerfile", "dirty\n")
+        dirty = source_rev.resolve(ws, REAL_SERVICE_PATHS)
+        self.assertTrue(dirty["services"]["piper"]["dirty"])
+        self.assertFalse(dirty["services"]["resolver"]["dirty"])
 
     def test_workspace_has_no_git_and_still_resolves(self):
         root = self.build_git_repo()
