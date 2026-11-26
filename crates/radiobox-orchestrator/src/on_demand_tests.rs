@@ -4,6 +4,7 @@
 //! private items under test unchanged.
 
 use super::*;
+use crate::ranker_bands::RankerBands;
 use crate::ranking::Thresholds;
 
 fn candidate(id: &str, title: &str, score: f32) -> Candidate {
@@ -21,6 +22,7 @@ fn picked(index: usize) -> anyhow::Result<RankResult> {
     Ok(RankResult::Picked {
         index,
         reason: None,
+        confidence: None,
     })
 }
 
@@ -33,33 +35,44 @@ fn phonetic_candidate(id: &str, title: &str, score: f32) -> Candidate {
 
 #[test]
 fn llm_pick_is_played_as_llm_ranked() {
-    let (outcome, path, no_opinion) = classify_llm_outcome(picked(2), false);
+    let (outcome, path, no_opinion, unsure) =
+        classify_llm_outcome(picked(2), false, &RankerBands::default());
     assert_eq!(outcome, LlmOutcome::Play(2));
     assert_eq!(path, "llm_ranked");
     assert!(!no_opinion);
+    assert!(!unsure);
     // The flag does not change the outcome when the LLM actually picked.
-    let (outcome, path, no_opinion) = classify_llm_outcome(picked(0), true);
+    let (outcome, path, no_opinion, unsure) =
+        classify_llm_outcome(picked(0), true, &RankerBands::default());
     assert_eq!(outcome, LlmOutcome::Play(0));
     assert_eq!(path, "llm_ranked");
     assert!(!no_opinion);
+    assert!(!unsure);
 }
 
 // spec: content-resolution/llm-returns-no-confident-match
 #[test]
 fn llm_decline_refuses_as_llm_none() {
-    let (outcome, path, no_opinion) = classify_llm_outcome(Ok(RankResult::NoMatch), false);
+    let (outcome, path, no_opinion, unsure) = classify_llm_outcome(
+        Ok(RankResult::NoMatch { confidence: None }),
+        false,
+        &RankerBands::default(),
+    );
     assert_eq!(outcome, LlmOutcome::Refuse);
     assert_eq!(path, "llm_none");
     assert!(!no_opinion);
+    assert!(!unsure);
 }
 
 // spec: content-resolution/llm-returns-no-confident-match
 #[test]
 fn llm_malformed_refuses_as_llm_invalid() {
-    let (outcome, path, no_opinion) = classify_llm_outcome(Ok(RankResult::Invalid), false);
+    let (outcome, path, no_opinion, unsure) =
+        classify_llm_outcome(Ok(RankResult::Invalid), false, &RankerBands::default());
     assert_eq!(outcome, LlmOutcome::Refuse);
     assert_eq!(path, "llm_invalid");
     assert!(!no_opinion);
+    assert!(!unsure);
 }
 
 #[test]
@@ -68,20 +81,29 @@ fn ollama_unreachable_with_plausible_is_labelled_fallback_no_opinion() {
     // (Ollama errored with something plausible), same pick, same membership of
     // the `log-aggregation` alert's failure set — only the remedy changed, and
     // the old name described the remedy rather than the fault.
-    let (outcome, path, no_opinion) =
-        classify_llm_outcome(Err(anyhow::anyhow!("connection refused")), false);
+    let (outcome, path, no_opinion, unsure) = classify_llm_outcome(
+        Err(anyhow::anyhow!("connection refused")),
+        false,
+        &RankerBands::default(),
+    );
     assert_eq!(outcome, LlmOutcome::Play(0));
     assert_eq!(path, "fallback_no_opinion");
     assert!(no_opinion);
+    assert!(!unsure);
     assert_ne!(path, "fallback_deterministic");
 }
 
 #[test]
 fn ollama_unreachable_with_nothing_plausible_refuses_never_blind_plays() {
-    let (outcome, path, no_opinion) = classify_llm_outcome(Err(anyhow::anyhow!("timeout")), true);
+    let (outcome, path, no_opinion, unsure) = classify_llm_outcome(
+        Err(anyhow::anyhow!("timeout")),
+        true,
+        &RankerBands::default(),
+    );
     assert_eq!(outcome, LlmOutcome::Refuse);
     assert_eq!(path, "fallback_low_confidence");
     assert!(!no_opinion);
+    assert!(!unsure);
 }
 
 // ── verdict mapping (resolution-verdict-and-confirm, group 2) ─────────────
@@ -100,11 +122,11 @@ fn llm_play_maps_to_a_confident_verdict_for_that_subset_index() {
     // Index 0 and index 1 both resolve against the SUBSET the ranker saw, not
     // the full candidate list — the off-by-one this refactor must not introduce.
     assert_eq!(
-        verdict_for_outcome(&LlmOutcome::Play(0), &subset, false),
+        verdict_for_outcome(&LlmOutcome::Play(0), &subset, false, false),
         (ResolutionVerdict::Confident(a.clone()), None)
     );
     assert_eq!(
-        verdict_for_outcome(&LlmOutcome::Play(1), &subset, false),
+        verdict_for_outcome(&LlmOutcome::Play(1), &subset, false, false),
         (ResolutionVerdict::Confident(b.clone()), None)
     );
 }
@@ -114,14 +136,14 @@ fn llm_refuse_maps_to_nothing() {
     let a = candidate("m001n1q3", "PM", 0.8);
     let subset = vec![&a];
     assert_eq!(
-        verdict_for_outcome(&LlmOutcome::Refuse, &subset, false),
+        verdict_for_outcome(&LlmOutcome::Refuse, &subset, false, false),
         (ResolutionVerdict::Nothing, None)
     );
     // …and a refusal on the no-opinion arm cannot happen, but if the predicate
     // were ever widened it must still refuse rather than confirm: there is no
     // candidate to offer.
     assert_eq!(
-        verdict_for_outcome(&LlmOutcome::Refuse, &subset, true),
+        verdict_for_outcome(&LlmOutcome::Refuse, &subset, true, false),
         (ResolutionVerdict::Nothing, None)
     );
 }
@@ -138,7 +160,12 @@ fn every_classified_llm_outcome_maps_to_todays_play_or_refuse() {
 
     let cases: Vec<(anyhow::Result<RankResult>, bool, &str, Option<&Candidate>)> = vec![
         (picked(1), false, "llm_ranked", Some(&b)),
-        (Ok(RankResult::NoMatch), false, "llm_none", None),
+        (
+            Ok(RankResult::NoMatch { confidence: None }),
+            false,
+            "llm_none",
+            None,
+        ),
         (Ok(RankResult::Invalid), false, "llm_invalid", None),
         (
             Err(anyhow::anyhow!("connection refused")),
@@ -155,9 +182,10 @@ fn every_classified_llm_outcome_maps_to_todays_play_or_refuse() {
     ];
 
     for (ranked, below_min_plausible, expected_path, expected_play) in cases {
-        let (outcome, path, no_opinion) = classify_llm_outcome(ranked, below_min_plausible);
+        let (outcome, path, no_opinion, unsure) =
+            classify_llm_outcome(ranked, below_min_plausible, &RankerBands::default());
         assert_eq!(path, expected_path);
-        let played = verdict_for_outcome(&outcome, &subset, no_opinion)
+        let played = verdict_for_outcome(&outcome, &subset, no_opinion, unsure)
             .0
             .into_pick();
         assert_eq!(
@@ -213,11 +241,14 @@ fn ollama_unreachable_with_a_plausible_candidate_is_ambiguous_no_opinion() {
     let b = candidate("b000yyyy", "PM News", 0.7);
     let subset = vec![&a, &b];
 
-    let (outcome, rank_path, no_opinion) =
-        classify_llm_outcome(Err(anyhow::anyhow!("connection refused")), false);
+    let (outcome, rank_path, no_opinion, unsure) = classify_llm_outcome(
+        Err(anyhow::anyhow!("connection refused")),
+        false,
+        &RankerBands::default(),
+    );
     assert_eq!(rank_path, "fallback_no_opinion");
 
-    let (verdict, trigger) = verdict_for_outcome(&outcome, &subset, no_opinion);
+    let (verdict, trigger) = verdict_for_outcome(&outcome, &subset, no_opinion, unsure);
     assert_eq!(trigger, Some(ConfirmTrigger::NoOpinion));
     assert_eq!(trigger.map(ConfirmTrigger::as_str), Some("no_opinion"));
     assert_eq!(
@@ -242,14 +273,16 @@ fn a_phonetic_pick_is_ambiguous_even_when_the_llm_chose_it() {
     let b = phonetic_candidate("p02nrss1", "More or Less", 0.5);
     let subset = vec![&a, &b];
 
-    let (outcome, rank_path, no_opinion) = classify_llm_outcome(picked(1), false);
+    let (outcome, rank_path, no_opinion, unsure) =
+        classify_llm_outcome(picked(1), false, &RankerBands::default());
     assert_eq!(
         rank_path, "llm_ranked",
         "a phonetic confirm must NOT relabel a successful ranker turn"
     );
     assert!(!no_opinion);
+    assert!(!unsure);
 
-    let (verdict, trigger) = verdict_for_outcome(&outcome, &subset, no_opinion);
+    let (verdict, trigger) = verdict_for_outcome(&outcome, &subset, no_opinion, unsure);
     assert_eq!(trigger, Some(ConfirmTrigger::Phonetic));
     assert_eq!(trigger.map(ConfirmTrigger::as_str), Some("phonetic"));
     assert_eq!(
@@ -271,11 +304,14 @@ fn a_phonetic_pick_on_the_fallback_path_reports_the_stronger_no_opinion_trigger(
     let b = candidate("b006qk11", "Less Ordinary", 0.45);
     let subset = vec![&a, &b];
 
-    let (outcome, rank_path, no_opinion) =
-        classify_llm_outcome(Err(anyhow::anyhow!("timeout")), false);
+    let (outcome, rank_path, no_opinion, unsure) = classify_llm_outcome(
+        Err(anyhow::anyhow!("timeout")),
+        false,
+        &RankerBands::default(),
+    );
     assert_eq!(rank_path, "fallback_no_opinion");
 
-    let (_, trigger) = verdict_for_outcome(&outcome, &subset, no_opinion);
+    let (_, trigger) = verdict_for_outcome(&outcome, &subset, no_opinion, unsure);
     assert_eq!(trigger, Some(ConfirmTrigger::NoOpinion));
 }
 
@@ -288,9 +324,10 @@ fn a_non_phonetic_llm_pick_stays_confident_with_no_trigger() {
     let b = candidate("b000yyyy", "PM News", 0.4);
     let subset = vec![&a, &b];
 
-    let (outcome, rank_path, no_opinion) = classify_llm_outcome(picked(0), false);
+    let (outcome, rank_path, no_opinion, unsure) =
+        classify_llm_outcome(picked(0), false, &RankerBands::default());
     assert_eq!(rank_path, "llm_ranked");
-    let (verdict, trigger) = verdict_for_outcome(&outcome, &subset, no_opinion);
+    let (verdict, trigger) = verdict_for_outcome(&outcome, &subset, no_opinion, unsure);
     assert_eq!(trigger, None);
     assert_eq!(verdict, ResolutionVerdict::Confident(a));
 }
@@ -304,8 +341,9 @@ fn a_phonetic_candidate_the_ranker_did_not_pick_triggers_nothing() {
     let b = phonetic_candidate("p02nrss1", "More or Less", 0.5);
     let subset = vec![&a, &b];
 
-    let (outcome, _, no_opinion) = classify_llm_outcome(picked(0), false);
-    let (verdict, trigger) = verdict_for_outcome(&outcome, &subset, no_opinion);
+    let (outcome, _, no_opinion, unsure) =
+        classify_llm_outcome(picked(0), false, &RankerBands::default());
+    let (verdict, trigger) = verdict_for_outcome(&outcome, &subset, no_opinion, unsure);
     assert_eq!(trigger, None);
     assert_eq!(verdict, ResolutionVerdict::Confident(a));
 }
@@ -319,7 +357,11 @@ fn refusing_paths_carry_no_confirm_trigger() {
     let a = phonetic_candidate("p02nrss1", "More or Less", 0.5);
     let subset = vec![&a];
     let refusals: Vec<(anyhow::Result<RankResult>, bool, &str)> = vec![
-        (Ok(RankResult::NoMatch), false, "llm_none"),
+        (
+            Ok(RankResult::NoMatch { confidence: None }),
+            false,
+            "llm_none",
+        ),
         (Ok(RankResult::Invalid), false, "llm_invalid"),
         (
             Err(anyhow::anyhow!("timeout")),
@@ -328,9 +370,10 @@ fn refusing_paths_carry_no_confirm_trigger() {
         ),
     ];
     for (ranked, below_min_plausible, expected_path) in refusals {
-        let (outcome, path, no_opinion) = classify_llm_outcome(ranked, below_min_plausible);
+        let (outcome, path, no_opinion, unsure) =
+            classify_llm_outcome(ranked, below_min_plausible, &RankerBands::default());
         assert_eq!(path, expected_path);
-        let (verdict, trigger) = verdict_for_outcome(&outcome, &subset, no_opinion);
+        let (verdict, trigger) = verdict_for_outcome(&outcome, &subset, no_opinion, unsure);
         assert_eq!(verdict, ResolutionVerdict::Nothing);
         assert_eq!(trigger, None, "refusal on {expected_path} gained a trigger");
     }
@@ -351,7 +394,11 @@ fn confirm_trigger_is_orthogonal_to_rank_path() {
     //    would remove it from the denominator without adding it to the
     //    numerator, biasing the rule toward firing under exactly the traffic
     //    that proves the ranker healthy.
-    for trigger in [ConfirmTrigger::NoOpinion, ConfirmTrigger::Phonetic] {
+    for trigger in [
+        ConfirmTrigger::NoOpinion,
+        ConfirmTrigger::Phonetic,
+        ConfirmTrigger::Unsure,
+    ] {
         assert!(
             !RANK_PATHS.contains(&trigger.as_str()),
             "confirm_trigger {:?} leaked into the rank_path value set — the \
@@ -364,8 +411,9 @@ fn confirm_trigger_is_orthogonal_to_rank_path() {
 
     let phonetic = phonetic_candidate("p02nrss1", "More or Less", 0.5);
     let subset = vec![&phonetic];
-    let (outcome, rank_path, no_opinion) = classify_llm_outcome(picked(0), false);
-    let (_, trigger) = verdict_for_outcome(&outcome, &subset, no_opinion);
+    let (outcome, rank_path, no_opinion, unsure) =
+        classify_llm_outcome(picked(0), false, &RankerBands::default());
+    let (_, trigger) = verdict_for_outcome(&outcome, &subset, no_opinion, unsure);
     assert_eq!(trigger, Some(ConfirmTrigger::Phonetic));
     assert_eq!(rank_path, "llm_ranked");
 }
@@ -399,11 +447,12 @@ fn real_offered_shortlist(candidates: &[Candidate]) -> Vec<Candidate> {
         panic!("fixture must reach the LLM arm");
     };
     let subset: Vec<&Candidate> = indices.iter().map(|&i| &candidates[i]).collect();
-    let (outcome, _, no_opinion) = classify_llm_outcome(
+    let (outcome, _, no_opinion, unsure) = classify_llm_outcome(
         Err(anyhow::anyhow!("connection refused")),
         below_min_plausible,
+        &RankerBands::default(),
     );
-    let (verdict, trigger) = verdict_for_outcome(&outcome, &subset, no_opinion);
+    let (verdict, trigger) = verdict_for_outcome(&outcome, &subset, no_opinion, unsure);
     assert_eq!(trigger, Some(ConfirmTrigger::NoOpinion));
     let ResolutionVerdict::Ambiguous { pick, alternatives } = verdict else {
         panic!("the no-opinion path must be Ambiguous");
@@ -503,8 +552,9 @@ fn a_lone_candidate_still_produces_an_answerable_question() {
         panic!("expected the LLM arm");
     };
     let subset: Vec<&Candidate> = indices.iter().map(|&i| &candidates[i]).collect();
-    let (outcome, _, no_opinion) = classify_llm_outcome(picked(0), false);
-    let (verdict, trigger) = verdict_for_outcome(&outcome, &subset, no_opinion);
+    let (outcome, _, no_opinion, unsure) =
+        classify_llm_outcome(picked(0), false, &RankerBands::default());
+    let (verdict, trigger) = verdict_for_outcome(&outcome, &subset, no_opinion, unsure);
     assert_eq!(trigger, Some(ConfirmTrigger::Phonetic));
     let ResolutionVerdict::Ambiguous { pick, alternatives } = verdict else {
         panic!("a phonetic pick must be Ambiguous");
@@ -537,14 +587,15 @@ fn group_3_changes_no_play_decision() {
         let subset: Vec<&Candidate> = set.iter().collect();
         let cases: Vec<(anyhow::Result<RankResult>, bool, Option<usize>)> = vec![
             (picked(1), false, Some(1)),
-            (Ok(RankResult::NoMatch), false, None),
+            (Ok(RankResult::NoMatch { confidence: None }), false, None),
             (Ok(RankResult::Invalid), false, None),
             (Err(anyhow::anyhow!("connection refused")), false, Some(0)),
             (Err(anyhow::anyhow!("timeout")), true, None),
         ];
         for (ranked, below_min_plausible, expected_index) in cases {
-            let (outcome, path, no_opinion) = classify_llm_outcome(ranked, below_min_plausible);
-            let played = verdict_for_outcome(&outcome, &subset, no_opinion)
+            let (outcome, path, no_opinion, unsure) =
+                classify_llm_outcome(ranked, below_min_plausible, &RankerBands::default());
+            let played = verdict_for_outcome(&outcome, &subset, no_opinion, unsure)
                 .0
                 .into_pick();
             assert_eq!(

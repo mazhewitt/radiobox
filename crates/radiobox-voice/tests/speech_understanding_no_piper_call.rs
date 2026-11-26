@@ -99,12 +99,21 @@ const ORCHESTRATOR_MARKERS: &[&str] = &[
     "/resolve",
 ];
 
-/// HTTP paths the crate may request: Ollama's API and the Loki push used by
-/// the corpus-replay drift report.
-const ALLOWED_PATH_PREFIXES: &[&str] = &["/api/", "/loki/api/v1/push"];
+/// HTTP paths the crate may request: Ollama's API, the Kev-4B ranker's
+/// question endpoint (openspec change `kev-ranker`: a model call beside the
+/// Gemma ranker, not TTS, resolver or playback) and the Loki push used by the
+/// corpus-replay drift report.
+const ALLOWED_PATH_PREFIXES: &[&str] = &["/api/", "/v1/systemone", "/loki/api/v1/push"];
 
-/// Files that may build an HTTP client: the Ollama callers and the Loki push.
-const HTTP_CLIENT_FILES: &[&str] = &["ollama.rs", "ranker.rs", "results.rs", "corpus_replay.rs"];
+/// Files that may build an HTTP client: the model callers (Ollama, and the Kev
+/// ranker in `kev.rs`) and the Loki push.
+const HTTP_CLIENT_FILES: &[&str] = &[
+    "ollama.rs",
+    "ranker.rs",
+    "kev.rs",
+    "results.rs",
+    "corpus_replay.rs",
+];
 
 /// Environment the crate may read: Ollama and its own model settings.
 const ALLOWED_ENV_VARS: &[&str] = &[

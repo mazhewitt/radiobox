@@ -9,6 +9,7 @@
 
 pub mod corpus_replay;
 pub mod eval;
+pub mod kev;
 pub mod ollama;
 pub mod ranker;
 pub mod resolve;

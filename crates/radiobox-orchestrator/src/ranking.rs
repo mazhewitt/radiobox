@@ -188,6 +188,11 @@ pub enum ConfirmTrigger {
     /// by sound, not by tokens (design D6). Fires on whichever path selected it,
     /// leaving `rank_path` at whatever that path produced.
     Phonetic,
+    /// The ranker (Kev) chose a title, but with a probability in the ask band
+    /// (`ask_at` ≤ p < `play_at`, design D3). Logged with `rank_path:
+    /// "llm_ranked"`: the ranker answered, so it is a ranker success. Weakest of
+    /// the three: `no_opinion` > `phonetic` > `unsure`.
+    Unsure,
 }
 
 impl ConfirmTrigger {
@@ -197,6 +202,7 @@ impl ConfirmTrigger {
         match self {
             ConfirmTrigger::NoOpinion => "no_opinion",
             ConfirmTrigger::Phonetic => "phonetic",
+            ConfirmTrigger::Unsure => "unsure",
         }
     }
 }
@@ -206,7 +212,7 @@ impl ConfirmTrigger {
 /// The attribute is emitted on every "candidate selected" line rather than only on
 /// confirmed ones, so the event keeps a fixed field shape (which is what the
 /// contiguous-substring log contract pins) and so the Loki value set stays closed:
-/// `no_opinion | phonetic | none`.
+/// `no_opinion | phonetic | unsure | none`.
 pub const CONFIRM_TRIGGER_NONE: &str = "none";
 
 impl ResolutionVerdict {

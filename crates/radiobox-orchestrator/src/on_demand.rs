@@ -7,6 +7,7 @@ use serde_json::{json, Value};
 
 use crate::episode_selector::EpisodeSelector;
 use crate::http::{map_resolve_error, AppError};
+use crate::ranker_bands::{Band, RankerBands};
 use crate::ranking::{
     select, Candidate, ConfirmTrigger, RankDecision, ResolutionVerdict, CONFIRM_TRIGGER_NONE,
 };
@@ -56,16 +57,35 @@ pub(crate) enum LlmOutcome {
 /// The candidate list is deliberately still not an input here — the `phonetic`
 /// trigger is evaluated in [`verdict_for_outcome`], which is the function that knows
 /// which candidate was chosen.
+///
+/// A pick that carries a probability (Kev) is banded by `bands` (design D3): a
+/// pick below `ask_at` refuses as `llm_none`, a mid-band pick plays but comes back
+/// flagged *unsure* (the fourth element), which [`verdict_for_outcome`] turns into
+/// an ask. A pick without one (Gemma) plays at any score, as before.
 pub(crate) fn classify_llm_outcome(
     ranked: anyhow::Result<RankResult>,
     below_min_plausible: bool,
-) -> (LlmOutcome, &'static str, bool) {
+    bands: &RankerBands,
+) -> (LlmOutcome, &'static str, bool, bool) {
     match ranked {
-        Ok(RankResult::Picked { index, .. }) => (LlmOutcome::Play(index), "llm_ranked", false),
-        Ok(RankResult::NoMatch) => (LlmOutcome::Refuse, "llm_none", false),
-        Ok(RankResult::Invalid) => (LlmOutcome::Refuse, "llm_invalid", false),
-        Err(_) if below_min_plausible => (LlmOutcome::Refuse, "fallback_low_confidence", false),
-        Err(_) => (LlmOutcome::Play(0), "fallback_no_opinion", true),
+        Ok(RankResult::Picked {
+            index,
+            confidence: Some(p),
+            ..
+        }) => match bands.band(p) {
+            Band::Play => (LlmOutcome::Play(index), "llm_ranked", false, false),
+            Band::Ask => (LlmOutcome::Play(index), "llm_ranked", false, true),
+            Band::Refuse => (LlmOutcome::Refuse, "llm_none", false, false),
+        },
+        Ok(RankResult::Picked { index, .. }) => {
+            (LlmOutcome::Play(index), "llm_ranked", false, false)
+        }
+        Ok(RankResult::NoMatch { .. }) => (LlmOutcome::Refuse, "llm_none", false, false),
+        Ok(RankResult::Invalid) => (LlmOutcome::Refuse, "llm_invalid", false, false),
+        Err(_) if below_min_plausible => {
+            (LlmOutcome::Refuse, "fallback_low_confidence", false, false)
+        }
+        Err(_) => (LlmOutcome::Play(0), "fallback_no_opinion", true, false),
     }
 }
 
@@ -81,6 +101,9 @@ pub(crate) fn classify_llm_outcome(
 ///
 /// When both apply the trigger is `NoOpinion`: it is the stronger statement,
 /// describing a turn in which nothing formed a judgement at all.
+///
+/// A third, weaker path asks too: `unsure`, a ranker pick in the ask band (design
+/// D3). The order is `no_opinion` > `phonetic` > `unsure`.
 ///
 /// As of group 4 an `Ambiguous` verdict no longer plays: `execute` turns it into a
 /// [`PlayOutcome::Ask`] over [`offered_shortlist`], and the skill layer opens a
@@ -104,6 +127,7 @@ pub(crate) fn verdict_for_outcome(
     outcome: &LlmOutcome,
     subset: &[&Candidate],
     no_opinion: bool,
+    unsure: bool,
 ) -> (ResolutionVerdict, Option<ConfirmTrigger>) {
     let LlmOutcome::Play(idx) = outcome else {
         return (ResolutionVerdict::Nothing, None);
@@ -114,6 +138,8 @@ pub(crate) fn verdict_for_outcome(
         Some(ConfirmTrigger::NoOpinion)
     } else if pick.phonetic {
         Some(ConfirmTrigger::Phonetic)
+    } else if unsure {
+        Some(ConfirmTrigger::Unsure)
     } else {
         None
     };
@@ -487,9 +513,10 @@ pub(crate) async fn resolve_programme(
                 Ok(RankResult::Picked { reason, .. }) => reason.clone(),
                 _ => None,
             };
-            let (outcome, rank_path, no_opinion) =
-                classify_llm_outcome(ranked, below_min_plausible);
-            let (verdict, trigger) = verdict_for_outcome(&outcome, &subset, no_opinion);
+            // Gemma reports no probability, so the bands do not apply to it yet.
+            let (outcome, rank_path, no_opinion, unsure) =
+                classify_llm_outcome(ranked, below_min_plausible, &RankerBands::default());
+            let (verdict, trigger) = verdict_for_outcome(&outcome, &subset, no_opinion, unsure);
 
             match &outcome {
                 LlmOutcome::Play(idx) => {

@@ -144,7 +144,7 @@ pub async fn probe_once(cfg: &VoiceConfig) -> RankerProbeResult {
             );
             RankerProbeResult::healthy()
         }
-        Ok(RankResult::NoMatch) => RankerProbeResult::degraded(format!(
+        Ok(RankResult::NoMatch { .. }) => RankerProbeResult::degraded(format!(
             "ranker reported no match for the unambiguous probe query {PROBE_QUERY:?}"
         )),
         Ok(RankResult::Invalid) => RankerProbeResult::degraded(

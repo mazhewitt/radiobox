@@ -52,9 +52,13 @@ pub enum RankResult {
     Picked {
         index: usize,
         reason: Option<String>,
+        /// The ranker's probability for the pick: Kev's top probability, `None`
+        /// from Gemma (which reports none).
+        confidence: Option<f32>,
     },
-    /// The model returned an explicit `null` — no candidate genuinely matches.
-    NoMatch,
+    /// The model returned an explicit `null` (Gemma) or `none` (Kev) — no
+    /// candidate genuinely matches. `confidence` as for `Picked`.
+    NoMatch { confidence: Option<f32> },
     /// The response was malformed JSON or the chosen index was out of range.
     Invalid,
 }
@@ -87,7 +91,7 @@ pub async fn rank_candidates(
     cfg: &VoiceConfig,
 ) -> Result<RankResult> {
     if candidate_titles.is_empty() {
-        return Ok(RankResult::NoMatch);
+        return Ok(RankResult::NoMatch { confidence: None });
     }
 
     let mut last_err = None;
@@ -175,9 +179,10 @@ async fn rank_candidates_once(
         Some(i) if i < candidate_titles.len() => Ok(RankResult::Picked {
             index: i,
             reason: parsed.reason,
+            confidence: None,
         }),
         Some(_) => Ok(RankResult::Invalid),
-        None => Ok(RankResult::NoMatch),
+        None => Ok(RankResult::NoMatch { confidence: None }),
     }
 }
 
@@ -272,7 +277,8 @@ mod tests {
             result,
             RankResult::Picked {
                 index: 0,
-                reason: Some("ok".to_string())
+                reason: Some("ok".to_string()),
+                confidence: None
             }
         );
         let req = captured
@@ -299,7 +305,8 @@ mod tests {
             result,
             RankResult::Picked {
                 index: 1,
-                reason: Some("Best match".to_string())
+                reason: Some("Best match".to_string()),
+                confidence: None
             }
         );
     }
@@ -315,7 +322,7 @@ mod tests {
         let result = rank_candidates("definitely not a show", &titles, &cfg(&base))
             .await
             .unwrap();
-        assert_eq!(result, RankResult::NoMatch);
+        assert_eq!(result, RankResult::NoMatch { confidence: None });
     }
 
     #[tokio::test]
@@ -364,7 +371,8 @@ mod tests {
             result,
             RankResult::Picked {
                 index: 0,
-                reason: Some("Exact match.".to_string())
+                reason: Some("Exact match.".to_string()),
+                confidence: None
             }
         );
     }
@@ -434,7 +442,8 @@ mod tests {
             result,
             RankResult::Picked {
                 index: 0,
-                reason: Some("Exact match".to_string())
+                reason: Some("Exact match".to_string()),
+                confidence: None
             }
         );
     }
