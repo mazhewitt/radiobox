@@ -1,0 +1,55 @@
+{
+  "case": 6,
+  "order": 0,
+  "query": "for my own correspondent",
+  "candidates": [
+    "Correspondents' Look Ahead",
+    "From Our Own Correspondent",
+    "The Media Show",
+    "Our Own People"
+  ],
+  "accept": [
+    "From Our Own Correspondent"
+  ],
+  "src": "prod-q",
+  "request_body": "{\"model\":\"kev-latest\",\"state\":\"The user asked to play: \\\"for my own correspondent\\\"\",\"questions\":{\"r\":{\"type\":\"choice\",\"instructions\":\"Which BBC programme title genuinely matches what the user asked for? A wrong programme is worse than none.\",\"criteria\":{\"Correspondents' Look Ahead\":null,\"From Our Own Correspondent\":null,\"The Media Show\":null,\"Our Own People\":null,\"none\":\"None of the listed titles genuinely matches what the user asked for\"}}}}",
+  "request": {
+    "model": "kev-latest",
+    "state": "The user asked to play: \"for my own correspondent\"",
+    "questions": {
+      "r": {
+        "type": "choice",
+        "instructions": "Which BBC programme title genuinely matches what the user asked for? A wrong programme is worse than none.",
+        "criteria": {
+          "Correspondents' Look Ahead": null,
+          "From Our Own Correspondent": null,
+          "The Media Show": null,
+          "Our Own People": null,
+          "none": "None of the listed titles genuinely matches what the user asked for"
+        }
+      }
+    }
+  },
+  "response": {
+    "model": "kev-latest",
+    "answers": {
+      "r": {
+        "type": "choice",
+        "choice": "From Our Own Correspondent",
+        "confidence": 0.3478,
+        "probabilities": {
+          "Correspondents' Look Ahead": 0.0572,
+          "From Our Own Correspondent": 0.4782,
+          "The Media Show": 0.0515,
+          "Our Own People": 0.039,
+          "none": 0.374
+        }
+      }
+    },
+    "usage": {
+      "input_tokens": 76,
+      "output_tokens": 100
+    },
+    "latency_ms": 42.1
+  }
+}

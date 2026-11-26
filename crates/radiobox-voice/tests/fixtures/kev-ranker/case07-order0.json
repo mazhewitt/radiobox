@@ -1,0 +1,55 @@
+{
+  "case": 7,
+  "order": 0,
+  "query": "the world this weekend",
+  "candidates": [
+    "The World Tonight",
+    "The World This Weekend",
+    "Weekend",
+    "The World at One"
+  ],
+  "accept": [
+    "The World This Weekend"
+  ],
+  "src": "prod-q",
+  "request_body": "{\"model\":\"kev-latest\",\"state\":\"The user asked to play: \\\"the world this weekend\\\"\",\"questions\":{\"r\":{\"type\":\"choice\",\"instructions\":\"Which BBC programme title genuinely matches what the user asked for? A wrong programme is worse than none.\",\"criteria\":{\"The World Tonight\":null,\"The World This Weekend\":null,\"Weekend\":null,\"The World at One\":null,\"none\":\"None of the listed titles genuinely matches what the user asked for\"}}}}",
+  "request": {
+    "model": "kev-latest",
+    "state": "The user asked to play: \"the world this weekend\"",
+    "questions": {
+      "r": {
+        "type": "choice",
+        "instructions": "Which BBC programme title genuinely matches what the user asked for? A wrong programme is worse than none.",
+        "criteria": {
+          "The World Tonight": null,
+          "The World This Weekend": null,
+          "Weekend": null,
+          "The World at One": null,
+          "none": "None of the listed titles genuinely matches what the user asked for"
+        }
+      }
+    }
+  },
+  "response": {
+    "model": "kev-latest",
+    "answers": {
+      "r": {
+        "type": "choice",
+        "choice": "The World This Weekend",
+        "confidence": 0.5767,
+        "probabilities": {
+          "The World Tonight": 0.0647,
+          "The World This Weekend": 0.6614,
+          "Weekend": 0.0573,
+          "The World at One": 0.0243,
+          "none": 0.1923
+        }
+      }
+    },
+    "usage": {
+      "input_tokens": 72,
+      "output_tokens": 97
+    },
+    "latency_ms": 41.6
+  }
+}

@@ -1,0 +1,55 @@
+{
+  "case": 1,
+  "order": 0,
+  "query": "today",
+  "candidates": [
+    "Today",
+    "Today in Parliament",
+    "Today's Tracks",
+    "PM"
+  ],
+  "accept": [
+    "Today"
+  ],
+  "src": "prod",
+  "request_body": "{\"model\":\"kev-latest\",\"state\":\"The user asked to play: \\\"today\\\"\",\"questions\":{\"r\":{\"type\":\"choice\",\"instructions\":\"Which BBC programme title genuinely matches what the user asked for? A wrong programme is worse than none.\",\"criteria\":{\"Today\":null,\"Today in Parliament\":null,\"Today's Tracks\":null,\"PM\":null,\"none\":\"None of the listed titles genuinely matches what the user asked for\"}}}}",
+  "request": {
+    "model": "kev-latest",
+    "state": "The user asked to play: \"today\"",
+    "questions": {
+      "r": {
+        "type": "choice",
+        "instructions": "Which BBC programme title genuinely matches what the user asked for? A wrong programme is worse than none.",
+        "criteria": {
+          "Today": null,
+          "Today in Parliament": null,
+          "Today's Tracks": null,
+          "PM": null,
+          "none": "None of the listed titles genuinely matches what the user asked for"
+        }
+      }
+    }
+  },
+  "response": {
+    "model": "kev-latest",
+    "answers": {
+      "r": {
+        "type": "choice",
+        "choice": "Today",
+        "confidence": 0.8729,
+        "probabilities": {
+          "Today": 0.8983,
+          "Today in Parliament": 0.0268,
+          "Today's Tracks": 0.0239,
+          "PM": 0.0047,
+          "none": 0.0463
+        }
+      }
+    },
+    "usage": {
+      "input_tokens": 64,
+      "output_tokens": 89
+    },
+    "latency_ms": 39.8
+  }
+}

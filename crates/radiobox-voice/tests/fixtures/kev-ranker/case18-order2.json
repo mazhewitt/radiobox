@@ -1,0 +1,52 @@
+{
+  "case": 18,
+  "order": 2,
+  "query": "taylor swift",
+  "candidates": [
+    "The Tailor of Gloucester",
+    "Front Row",
+    "Swift Justice"
+  ],
+  "accept": [
+    "none"
+  ],
+  "src": "authored",
+  "request_body": "{\"model\":\"kev-latest\",\"state\":\"The user asked to play: \\\"taylor swift\\\"\",\"questions\":{\"r\":{\"type\":\"choice\",\"instructions\":\"Which BBC programme title genuinely matches what the user asked for? A wrong programme is worse than none.\",\"criteria\":{\"The Tailor of Gloucester\":null,\"Front Row\":null,\"Swift Justice\":null,\"none\":\"None of the listed titles genuinely matches what the user asked for\"}}}}",
+  "request": {
+    "model": "kev-latest",
+    "state": "The user asked to play: \"taylor swift\"",
+    "questions": {
+      "r": {
+        "type": "choice",
+        "instructions": "Which BBC programme title genuinely matches what the user asked for? A wrong programme is worse than none.",
+        "criteria": {
+          "The Tailor of Gloucester": null,
+          "Front Row": null,
+          "Swift Justice": null,
+          "none": "None of the listed titles genuinely matches what the user asked for"
+        }
+      }
+    }
+  },
+  "response": {
+    "model": "kev-latest",
+    "answers": {
+      "r": {
+        "type": "choice",
+        "choice": "none",
+        "confidence": 0.5804,
+        "probabilities": {
+          "The Tailor of Gloucester": 0.0427,
+          "Front Row": 0.2087,
+          "Swift Justice": 0.0633,
+          "none": 0.6853
+        }
+      }
+    },
+    "usage": {
+      "input_tokens": 66,
+      "output_tokens": 81
+    },
+    "latency_ms": 27.7
+  }
+}

@@ -1,0 +1,55 @@
+{
+  "case": 2,
+  "order": 1,
+  "query": "the today programme",
+  "candidates": [
+    "Newshour",
+    "Today in Parliament",
+    "Today",
+    "Farming Today"
+  ],
+  "accept": [
+    "Today"
+  ],
+  "src": "prod",
+  "request_body": "{\"model\":\"kev-latest\",\"state\":\"The user asked to play: \\\"the today programme\\\"\",\"questions\":{\"r\":{\"type\":\"choice\",\"instructions\":\"Which BBC programme title genuinely matches what the user asked for? A wrong programme is worse than none.\",\"criteria\":{\"Newshour\":null,\"Today in Parliament\":null,\"Today\":null,\"Farming Today\":null,\"none\":\"None of the listed titles genuinely matches what the user asked for\"}}}}",
+  "request": {
+    "model": "kev-latest",
+    "state": "The user asked to play: \"the today programme\"",
+    "questions": {
+      "r": {
+        "type": "choice",
+        "instructions": "Which BBC programme title genuinely matches what the user asked for? A wrong programme is worse than none.",
+        "criteria": {
+          "Newshour": null,
+          "Today in Parliament": null,
+          "Today": null,
+          "Farming Today": null,
+          "none": "None of the listed titles genuinely matches what the user asked for"
+        }
+      }
+    }
+  },
+  "response": {
+    "model": "kev-latest",
+    "answers": {
+      "r": {
+        "type": "choice",
+        "choice": "Today",
+        "confidence": 0.6091,
+        "probabilities": {
+          "Newshour": 0.0432,
+          "Today in Parliament": 0.0398,
+          "Today": 0.6873,
+          "Farming Today": 0.035,
+          "none": 0.1947
+        }
+      }
+    },
+    "usage": {
+      "input_tokens": 68,
+      "output_tokens": 90
+    },
+    "latency_ms": 27.5
+  }
+}

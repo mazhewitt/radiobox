@@ -1,0 +1,55 @@
+{
+  "case": 15,
+  "order": 0,
+  "query": "the news quiz",
+  "candidates": [
+    "Newsbeat",
+    "The Now Show",
+    "The News Quiz",
+    "Quiz Night"
+  ],
+  "accept": [
+    "The News Quiz"
+  ],
+  "src": "authored",
+  "request_body": "{\"model\":\"kev-latest\",\"state\":\"The user asked to play: \\\"the news quiz\\\"\",\"questions\":{\"r\":{\"type\":\"choice\",\"instructions\":\"Which BBC programme title genuinely matches what the user asked for? A wrong programme is worse than none.\",\"criteria\":{\"Newsbeat\":null,\"The Now Show\":null,\"The News Quiz\":null,\"Quiz Night\":null,\"none\":\"None of the listed titles genuinely matches what the user asked for\"}}}}",
+  "request": {
+    "model": "kev-latest",
+    "state": "The user asked to play: \"the news quiz\"",
+    "questions": {
+      "r": {
+        "type": "choice",
+        "instructions": "Which BBC programme title genuinely matches what the user asked for? A wrong programme is worse than none.",
+        "criteria": {
+          "Newsbeat": null,
+          "The Now Show": null,
+          "The News Quiz": null,
+          "Quiz Night": null,
+          "none": "None of the listed titles genuinely matches what the user asked for"
+        }
+      }
+    }
+  },
+  "response": {
+    "model": "kev-latest",
+    "answers": {
+      "r": {
+        "type": "choice",
+        "choice": "The News Quiz",
+        "confidence": 0.8978,
+        "probabilities": {
+          "Newsbeat": 0.0113,
+          "The Now Show": 0.0096,
+          "The News Quiz": 0.9182,
+          "Quiz Night": 0.0179,
+          "none": 0.0429
+        }
+      }
+    },
+    "usage": {
+      "input_tokens": 68,
+      "output_tokens": 93
+    },
+    "latency_ms": 40.5
+  }
+}

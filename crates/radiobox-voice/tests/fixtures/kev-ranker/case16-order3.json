@@ -1,0 +1,52 @@
+{
+  "case": 16,
+  "order": 3,
+  "query": "kermode and mayo",
+  "candidates": [
+    "Mayo on 2",
+    "The Film Programme",
+    "Kermode and Mayo's Film Review"
+  ],
+  "accept": [
+    "Kermode and Mayo's Film Review"
+  ],
+  "src": "authored",
+  "request_body": "{\"model\":\"kev-latest\",\"state\":\"The user asked to play: \\\"kermode and mayo\\\"\",\"questions\":{\"r\":{\"type\":\"choice\",\"instructions\":\"Which BBC programme title genuinely matches what the user asked for? A wrong programme is worse than none.\",\"criteria\":{\"Mayo on 2\":null,\"The Film Programme\":null,\"Kermode and Mayo's Film Review\":null,\"none\":\"None of the listed titles genuinely matches what the user asked for\"}}}}",
+  "request": {
+    "model": "kev-latest",
+    "state": "The user asked to play: \"kermode and mayo\"",
+    "questions": {
+      "r": {
+        "type": "choice",
+        "instructions": "Which BBC programme title genuinely matches what the user asked for? A wrong programme is worse than none.",
+        "criteria": {
+          "Mayo on 2": null,
+          "The Film Programme": null,
+          "Kermode and Mayo's Film Review": null,
+          "none": "None of the listed titles genuinely matches what the user asked for"
+        }
+      }
+    }
+  },
+  "response": {
+    "model": "kev-latest",
+    "answers": {
+      "r": {
+        "type": "choice",
+        "choice": "Kermode and Mayo's Film Review",
+        "confidence": 0.5327,
+        "probabilities": {
+          "Mayo on 2": 0.0284,
+          "The Film Programme": 0.0136,
+          "Kermode and Mayo's Film Review": 0.6495,
+          "none": 0.3085
+        }
+      }
+    },
+    "usage": {
+      "input_tokens": 74,
+      "output_tokens": 94
+    },
+    "latency_ms": 28.2
+  }
+}

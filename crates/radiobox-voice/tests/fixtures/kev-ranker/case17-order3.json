@@ -1,0 +1,52 @@
+{
+  "case": 17,
+  "order": 3,
+  "query": "woman's our",
+  "candidates": [
+    "Weekend Woman's Hour",
+    "Our Woman in Havana",
+    "Woman's Hour"
+  ],
+  "accept": [
+    "Woman's Hour"
+  ],
+  "src": "authored",
+  "request_body": "{\"model\":\"kev-latest\",\"state\":\"The user asked to play: \\\"woman's our\\\"\",\"questions\":{\"r\":{\"type\":\"choice\",\"instructions\":\"Which BBC programme title genuinely matches what the user asked for? A wrong programme is worse than none.\",\"criteria\":{\"Weekend Woman's Hour\":null,\"Our Woman in Havana\":null,\"Woman's Hour\":null,\"none\":\"None of the listed titles genuinely matches what the user asked for\"}}}}",
+  "request": {
+    "model": "kev-latest",
+    "state": "The user asked to play: \"woman's our\"",
+    "questions": {
+      "r": {
+        "type": "choice",
+        "instructions": "Which BBC programme title genuinely matches what the user asked for? A wrong programme is worse than none.",
+        "criteria": {
+          "Weekend Woman's Hour": null,
+          "Our Woman in Havana": null,
+          "Woman's Hour": null,
+          "none": "None of the listed titles genuinely matches what the user asked for"
+        }
+      }
+    }
+  },
+  "response": {
+    "model": "kev-latest",
+    "answers": {
+      "r": {
+        "type": "choice",
+        "choice": "Woman's Hour",
+        "confidence": 0.6449,
+        "probabilities": {
+          "Weekend Woman's Hour": 0.0714,
+          "Our Woman in Havana": 0.0444,
+          "Woman's Hour": 0.7337,
+          "none": 0.1505
+        }
+      }
+    },
+    "usage": {
+      "input_tokens": 68,
+      "output_tokens": 85
+    },
+    "latency_ms": 27.7
+  }
+}

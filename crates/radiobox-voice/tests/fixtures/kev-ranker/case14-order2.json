@@ -1,0 +1,55 @@
+{
+  "case": 14,
+  "order": 2,
+  "query": "in our time",
+  "candidates": [
+    "Our Time Is Now",
+    "Time Travellers",
+    "In Our Time",
+    "In Touch"
+  ],
+  "accept": [
+    "In Our Time"
+  ],
+  "src": "authored",
+  "request_body": "{\"model\":\"kev-latest\",\"state\":\"The user asked to play: \\\"in our time\\\"\",\"questions\":{\"r\":{\"type\":\"choice\",\"instructions\":\"Which BBC programme title genuinely matches what the user asked for? A wrong programme is worse than none.\",\"criteria\":{\"Our Time Is Now\":null,\"Time Travellers\":null,\"In Our Time\":null,\"In Touch\":null,\"none\":\"None of the listed titles genuinely matches what the user asked for\"}}}}",
+  "request": {
+    "model": "kev-latest",
+    "state": "The user asked to play: \"in our time\"",
+    "questions": {
+      "r": {
+        "type": "choice",
+        "instructions": "Which BBC programme title genuinely matches what the user asked for? A wrong programme is worse than none.",
+        "criteria": {
+          "Our Time Is Now": null,
+          "Time Travellers": null,
+          "In Our Time": null,
+          "In Touch": null,
+          "none": "None of the listed titles genuinely matches what the user asked for"
+        }
+      }
+    }
+  },
+  "response": {
+    "model": "kev-latest",
+    "answers": {
+      "r": {
+        "type": "choice",
+        "choice": "In Our Time",
+        "confidence": 0.8114,
+        "probabilities": {
+          "Our Time Is Now": 0.0189,
+          "Time Travellers": 0.0121,
+          "In Our Time": 0.8491,
+          "In Touch": 0.0091,
+          "none": 0.1108
+        }
+      }
+    },
+    "usage": {
+      "input_tokens": 70,
+      "output_tokens": 95
+    },
+    "latency_ms": 27.4
+  }
+}

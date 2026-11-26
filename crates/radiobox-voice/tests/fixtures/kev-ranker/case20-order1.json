@@ -1,0 +1,52 @@
+{
+  "case": 20,
+  "order": 1,
+  "query": "just a minute",
+  "candidates": [
+    "The Minute Waltz",
+    "Just a Minute",
+    "A Minute to Midnight"
+  ],
+  "accept": [
+    "Just a Minute"
+  ],
+  "src": "authored",
+  "request_body": "{\"model\":\"kev-latest\",\"state\":\"The user asked to play: \\\"just a minute\\\"\",\"questions\":{\"r\":{\"type\":\"choice\",\"instructions\":\"Which BBC programme title genuinely matches what the user asked for? A wrong programme is worse than none.\",\"criteria\":{\"The Minute Waltz\":null,\"Just a Minute\":null,\"A Minute to Midnight\":null,\"none\":\"None of the listed titles genuinely matches what the user asked for\"}}}}",
+  "request": {
+    "model": "kev-latest",
+    "state": "The user asked to play: \"just a minute\"",
+    "questions": {
+      "r": {
+        "type": "choice",
+        "instructions": "Which BBC programme title genuinely matches what the user asked for? A wrong programme is worse than none.",
+        "criteria": {
+          "The Minute Waltz": null,
+          "Just a Minute": null,
+          "A Minute to Midnight": null,
+          "none": "None of the listed titles genuinely matches what the user asked for"
+        }
+      }
+    }
+  },
+  "response": {
+    "model": "kev-latest",
+    "answers": {
+      "r": {
+        "type": "choice",
+        "choice": "Just a Minute",
+        "confidence": 0.8484,
+        "probabilities": {
+          "The Minute Waltz": 0.0083,
+          "Just a Minute": 0.8863,
+          "A Minute to Midnight": 0.025,
+          "none": 0.0805
+        }
+      }
+    },
+    "usage": {
+      "input_tokens": 67,
+      "output_tokens": 83
+    },
+    "latency_ms": 27.4
+  }
+}

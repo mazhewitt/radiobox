@@ -1,0 +1,52 @@
+{
+  "case": 13,
+  "order": 1,
+  "query": "definitely not a show",
+  "candidates": [
+    "Not the Nine O'Clock News",
+    "Show Me the Money",
+    "The Now Show"
+  ],
+  "accept": [
+    "none"
+  ],
+  "src": "authored",
+  "request_body": "{\"model\":\"kev-latest\",\"state\":\"The user asked to play: \\\"definitely not a show\\\"\",\"questions\":{\"r\":{\"type\":\"choice\",\"instructions\":\"Which BBC programme title genuinely matches what the user asked for? A wrong programme is worse than none.\",\"criteria\":{\"Not the Nine O'Clock News\":null,\"Show Me the Money\":null,\"The Now Show\":null,\"none\":\"None of the listed titles genuinely matches what the user asked for\"}}}}",
+  "request": {
+    "model": "kev-latest",
+    "state": "The user asked to play: \"definitely not a show\"",
+    "questions": {
+      "r": {
+        "type": "choice",
+        "instructions": "Which BBC programme title genuinely matches what the user asked for? A wrong programme is worse than none.",
+        "criteria": {
+          "Not the Nine O'Clock News": null,
+          "Show Me the Money": null,
+          "The Now Show": null,
+          "none": "None of the listed titles genuinely matches what the user asked for"
+        }
+      }
+    }
+  },
+  "response": {
+    "model": "kev-latest",
+    "answers": {
+      "r": {
+        "type": "choice",
+        "choice": "none",
+        "confidence": 0.485,
+        "probabilities": {
+          "Not the Nine O'Clock News": 0.2327,
+          "Show Me the Money": 0.048,
+          "The Now Show": 0.1055,
+          "none": 0.6138
+        }
+      }
+    },
+    "usage": {
+      "input_tokens": 72,
+      "output_tokens": 83
+    },
+    "latency_ms": 27.7
+  }
+}

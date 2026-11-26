@@ -1,0 +1,52 @@
+{
+  "case": 19,
+  "order": 3,
+  "query": "something nice",
+  "candidates": [
+    "Something Understood",
+    "Pick of the Week",
+    "Nice Work"
+  ],
+  "accept": [
+    "none"
+  ],
+  "src": "authored",
+  "request_body": "{\"model\":\"kev-latest\",\"state\":\"The user asked to play: \\\"something nice\\\"\",\"questions\":{\"r\":{\"type\":\"choice\",\"instructions\":\"Which BBC programme title genuinely matches what the user asked for? A wrong programme is worse than none.\",\"criteria\":{\"Something Understood\":null,\"Pick of the Week\":null,\"Nice Work\":null,\"none\":\"None of the listed titles genuinely matches what the user asked for\"}}}}",
+  "request": {
+    "model": "kev-latest",
+    "state": "The user asked to play: \"something nice\"",
+    "questions": {
+      "r": {
+        "type": "choice",
+        "instructions": "Which BBC programme title genuinely matches what the user asked for? A wrong programme is worse than none.",
+        "criteria": {
+          "Something Understood": null,
+          "Pick of the Week": null,
+          "Nice Work": null,
+          "none": "None of the listed titles genuinely matches what the user asked for"
+        }
+      }
+    }
+  },
+  "response": {
+    "model": "kev-latest",
+    "answers": {
+      "r": {
+        "type": "choice",
+        "choice": "none",
+        "confidence": 0.4143,
+        "probabilities": {
+          "Something Understood": 0.1097,
+          "Pick of the Week": 0.1555,
+          "Nice Work": 0.174,
+          "none": 0.5607
+        }
+      }
+    },
+    "usage": {
+      "input_tokens": 64,
+      "output_tokens": 79
+    },
+    "latency_ms": 27.4
+  }
+}

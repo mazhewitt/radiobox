@@ -1,0 +1,53 @@
+{
+  "case": 4,
+  "order": 2,
+  "query": "the charge of his death",
+  "candidates": [
+    "Great Lives",
+    "Poetry Extra — The Charge of the Light Brigade",
+    "In Our Time"
+  ],
+  "accept": [
+    "Poetry Extra — The Charge of the Light Brigade",
+    "none"
+  ],
+  "src": "prod",
+  "request_body": "{\"model\":\"kev-latest\",\"state\":\"The user asked to play: \\\"the charge of his death\\\"\",\"questions\":{\"r\":{\"type\":\"choice\",\"instructions\":\"Which BBC programme title genuinely matches what the user asked for? A wrong programme is worse than none.\",\"criteria\":{\"Great Lives\":null,\"Poetry Extra — The Charge of the Light Brigade\":null,\"In Our Time\":null,\"none\":\"None of the listed titles genuinely matches what the user asked for\"}}}}",
+  "request": {
+    "model": "kev-latest",
+    "state": "The user asked to play: \"the charge of his death\"",
+    "questions": {
+      "r": {
+        "type": "choice",
+        "instructions": "Which BBC programme title genuinely matches what the user asked for? A wrong programme is worse than none.",
+        "criteria": {
+          "Great Lives": null,
+          "Poetry Extra — The Charge of the Light Brigade": null,
+          "In Our Time": null,
+          "none": "None of the listed titles genuinely matches what the user asked for"
+        }
+      }
+    }
+  },
+  "response": {
+    "model": "kev-latest",
+    "answers": {
+      "r": {
+        "type": "choice",
+        "choice": "none",
+        "confidence": 0.2177,
+        "probabilities": {
+          "Great Lives": 0.2141,
+          "Poetry Extra — The Charge of the Light Brigade": 0.1953,
+          "In Our Time": 0.1774,
+          "none": 0.4133
+        }
+      }
+    },
+    "usage": {
+      "input_tokens": 73,
+      "output_tokens": 91
+    },
+    "latency_ms": 27.7
+  }
+}

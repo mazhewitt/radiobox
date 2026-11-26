@@ -1,0 +1,52 @@
+{
+  "case": 9,
+  "order": 1,
+  "query": "nioni.",
+  "candidates": [
+    "Nihal Arthanayake",
+    "The Unbelievable Truth",
+    "Newshour"
+  ],
+  "accept": [
+    "none"
+  ],
+  "src": "prod-q",
+  "request_body": "{\"model\":\"kev-latest\",\"state\":\"The user asked to play: \\\"nioni.\\\"\",\"questions\":{\"r\":{\"type\":\"choice\",\"instructions\":\"Which BBC programme title genuinely matches what the user asked for? A wrong programme is worse than none.\",\"criteria\":{\"Nihal Arthanayake\":null,\"The Unbelievable Truth\":null,\"Newshour\":null,\"none\":\"None of the listed titles genuinely matches what the user asked for\"}}}}",
+  "request": {
+    "model": "kev-latest",
+    "state": "The user asked to play: \"nioni.\"",
+    "questions": {
+      "r": {
+        "type": "choice",
+        "instructions": "Which BBC programme title genuinely matches what the user asked for? A wrong programme is worse than none.",
+        "criteria": {
+          "Nihal Arthanayake": null,
+          "The Unbelievable Truth": null,
+          "Newshour": null,
+          "none": "None of the listed titles genuinely matches what the user asked for"
+        }
+      }
+    }
+  },
+  "response": {
+    "model": "kev-latest",
+    "answers": {
+      "r": {
+        "type": "choice",
+        "choice": "none",
+        "confidence": 0.7402,
+        "probabilities": {
+          "Nihal Arthanayake": 0.0334,
+          "The Unbelievable Truth": 0.066,
+          "Newshour": 0.0955,
+          "none": 0.8051
+        }
+      }
+    },
+    "usage": {
+      "input_tokens": 69,
+      "output_tokens": 84
+    },
+    "latency_ms": 27.5
+  }
+}

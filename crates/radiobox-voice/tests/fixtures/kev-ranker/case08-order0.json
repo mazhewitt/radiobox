@@ -1,0 +1,53 @@
+{
+  "case": 8,
+  "order": 0,
+  "query": "the fit programme",
+  "candidates": [
+    "FIT ज़िंदगी",
+    "The Food Programme",
+    "You and Yours"
+  ],
+  "accept": [
+    "The Food Programme",
+    "none"
+  ],
+  "src": "prod-q",
+  "request_body": "{\"model\":\"kev-latest\",\"state\":\"The user asked to play: \\\"the fit programme\\\"\",\"questions\":{\"r\":{\"type\":\"choice\",\"instructions\":\"Which BBC programme title genuinely matches what the user asked for? A wrong programme is worse than none.\",\"criteria\":{\"FIT ज़िंदगी\":null,\"The Food Programme\":null,\"You and Yours\":null,\"none\":\"None of the listed titles genuinely matches what the user asked for\"}}}}",
+  "request": {
+    "model": "kev-latest",
+    "state": "The user asked to play: \"the fit programme\"",
+    "questions": {
+      "r": {
+        "type": "choice",
+        "instructions": "Which BBC programme title genuinely matches what the user asked for? A wrong programme is worse than none.",
+        "criteria": {
+          "FIT ज़िंदगी": null,
+          "The Food Programme": null,
+          "You and Yours": null,
+          "none": "None of the listed titles genuinely matches what the user asked for"
+        }
+      }
+    }
+  },
+  "response": {
+    "model": "kev-latest",
+    "answers": {
+      "r": {
+        "type": "choice",
+        "choice": "none",
+        "confidence": 0.4721,
+        "probabilities": {
+          "FIT ज़िंदगी": 0.1954,
+          "The Food Programme": 0.1245,
+          "You and Yours": 0.0759,
+          "none": 0.6041
+        }
+      }
+    },
+    "usage": {
+      "input_tokens": 70,
+      "output_tokens": 114
+    },
+    "latency_ms": 40.1
+  }
+}

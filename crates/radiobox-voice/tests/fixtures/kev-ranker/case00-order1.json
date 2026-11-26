@@ -1,0 +1,55 @@
+{
+  "case": 0,
+  "order": 1,
+  "query": "pm",
+  "candidates": [
+    "World at One",
+    "Today",
+    "PM with Eddie Mair",
+    "PM"
+  ],
+  "accept": [
+    "PM"
+  ],
+  "src": "prod",
+  "request_body": "{\"model\":\"kev-latest\",\"state\":\"The user asked to play: \\\"pm\\\"\",\"questions\":{\"r\":{\"type\":\"choice\",\"instructions\":\"Which BBC programme title genuinely matches what the user asked for? A wrong programme is worse than none.\",\"criteria\":{\"World at One\":null,\"Today\":null,\"PM with Eddie Mair\":null,\"PM\":null,\"none\":\"None of the listed titles genuinely matches what the user asked for\"}}}}",
+  "request": {
+    "model": "kev-latest",
+    "state": "The user asked to play: \"pm\"",
+    "questions": {
+      "r": {
+        "type": "choice",
+        "instructions": "Which BBC programme title genuinely matches what the user asked for? A wrong programme is worse than none.",
+        "criteria": {
+          "World at One": null,
+          "Today": null,
+          "PM with Eddie Mair": null,
+          "PM": null,
+          "none": "None of the listed titles genuinely matches what the user asked for"
+        }
+      }
+    }
+  },
+  "response": {
+    "model": "kev-latest",
+    "answers": {
+      "r": {
+        "type": "choice",
+        "choice": "PM",
+        "confidence": 0.6343,
+        "probabilities": {
+          "World at One": 0.0138,
+          "Today": 0.0164,
+          "PM with Eddie Mair": 0.1914,
+          "PM": 0.7074,
+          "none": 0.071
+        }
+      }
+    },
+    "usage": {
+      "input_tokens": 66,
+      "output_tokens": 90
+    },
+    "latency_ms": 27.5
+  }
+}

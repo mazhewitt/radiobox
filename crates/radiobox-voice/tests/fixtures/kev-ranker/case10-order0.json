@@ -1,0 +1,55 @@
+{
+  "case": 10,
+  "order": 0,
+  "query": "more or less",
+  "candidates": [
+    "Less Is More",
+    "More or Less: Behind the Stats",
+    "More Than a Game",
+    "Moral Maze"
+  ],
+  "accept": [
+    "More or Less: Behind the Stats"
+  ],
+  "src": "prod-q",
+  "request_body": "{\"model\":\"kev-latest\",\"state\":\"The user asked to play: \\\"more or less\\\"\",\"questions\":{\"r\":{\"type\":\"choice\",\"instructions\":\"Which BBC programme title genuinely matches what the user asked for? A wrong programme is worse than none.\",\"criteria\":{\"Less Is More\":null,\"More or Less: Behind the Stats\":null,\"More Than a Game\":null,\"Moral Maze\":null,\"none\":\"None of the listed titles genuinely matches what the user asked for\"}}}}",
+  "request": {
+    "model": "kev-latest",
+    "state": "The user asked to play: \"more or less\"",
+    "questions": {
+      "r": {
+        "type": "choice",
+        "instructions": "Which BBC programme title genuinely matches what the user asked for? A wrong programme is worse than none.",
+        "criteria": {
+          "Less Is More": null,
+          "More or Less: Behind the Stats": null,
+          "More Than a Game": null,
+          "Moral Maze": null,
+          "none": "None of the listed titles genuinely matches what the user asked for"
+        }
+      }
+    }
+  },
+  "response": {
+    "model": "kev-latest",
+    "answers": {
+      "r": {
+        "type": "choice",
+        "choice": "none",
+        "confidence": 0.269,
+        "probabilities": {
+          "Less Is More": 0.1223,
+          "More or Less: Behind the Stats": 0.3974,
+          "More Than a Game": 0.046,
+          "Moral Maze": 0.0191,
+          "none": 0.4152
+        }
+      }
+    },
+    "usage": {
+      "input_tokens": 75,
+      "output_tokens": 96
+    },
+    "latency_ms": 40.6
+  }
+}

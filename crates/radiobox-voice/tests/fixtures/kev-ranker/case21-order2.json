@@ -1,0 +1,52 @@
+{
+  "case": 21,
+  "order": 2,
+  "query": "the infinite monkey cage",
+  "candidates": [
+    "Infinite Possibilities",
+    "The Infinite Monkey Cage",
+    "Monkey Business"
+  ],
+  "accept": [
+    "The Infinite Monkey Cage"
+  ],
+  "src": "authored",
+  "request_body": "{\"model\":\"kev-latest\",\"state\":\"The user asked to play: \\\"the infinite monkey cage\\\"\",\"questions\":{\"r\":{\"type\":\"choice\",\"instructions\":\"Which BBC programme title genuinely matches what the user asked for? A wrong programme is worse than none.\",\"criteria\":{\"Infinite Possibilities\":null,\"The Infinite Monkey Cage\":null,\"Monkey Business\":null,\"none\":\"None of the listed titles genuinely matches what the user asked for\"}}}}",
+  "request": {
+    "model": "kev-latest",
+    "state": "The user asked to play: \"the infinite monkey cage\"",
+    "questions": {
+      "r": {
+        "type": "choice",
+        "instructions": "Which BBC programme title genuinely matches what the user asked for? A wrong programme is worse than none.",
+        "criteria": {
+          "Infinite Possibilities": null,
+          "The Infinite Monkey Cage": null,
+          "Monkey Business": null,
+          "none": "None of the listed titles genuinely matches what the user asked for"
+        }
+      }
+    }
+  },
+  "response": {
+    "model": "kev-latest",
+    "answers": {
+      "r": {
+        "type": "choice",
+        "choice": "The Infinite Monkey Cage",
+        "confidence": 0.9154,
+        "probabilities": {
+          "Infinite Possibilities": 0.016,
+          "The Infinite Monkey Cage": 0.9365,
+          "Monkey Business": 0.009,
+          "none": 0.0384
+        }
+      }
+    },
+    "usage": {
+      "input_tokens": 67,
+      "output_tokens": 82
+    },
+    "latency_ms": 27.4
+  }
+}

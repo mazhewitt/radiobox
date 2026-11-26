@@ -1,0 +1,52 @@
+{
+  "case": 3,
+  "order": 2,
+  "query": "miles david",
+  "candidates": [
+    "Front Row",
+    "Woman's Hour",
+    "Loose Ends"
+  ],
+  "accept": [
+    "none"
+  ],
+  "src": "prod",
+  "request_body": "{\"model\":\"kev-latest\",\"state\":\"The user asked to play: \\\"miles david\\\"\",\"questions\":{\"r\":{\"type\":\"choice\",\"instructions\":\"Which BBC programme title genuinely matches what the user asked for? A wrong programme is worse than none.\",\"criteria\":{\"Front Row\":null,\"Woman's Hour\":null,\"Loose Ends\":null,\"none\":\"None of the listed titles genuinely matches what the user asked for\"}}}}",
+  "request": {
+    "model": "kev-latest",
+    "state": "The user asked to play: \"miles david\"",
+    "questions": {
+      "r": {
+        "type": "choice",
+        "instructions": "Which BBC programme title genuinely matches what the user asked for? A wrong programme is worse than none.",
+        "criteria": {
+          "Front Row": null,
+          "Woman's Hour": null,
+          "Loose Ends": null,
+          "none": "None of the listed titles genuinely matches what the user asked for"
+        }
+      }
+    }
+  },
+  "response": {
+    "model": "kev-latest",
+    "answers": {
+      "r": {
+        "type": "choice",
+        "choice": "none",
+        "confidence": 0.576,
+        "probabilities": {
+          "Front Row": 0.1303,
+          "Woman's Hour": 0.0911,
+          "Loose Ends": 0.0966,
+          "none": 0.682
+        }
+      }
+    },
+    "usage": {
+      "input_tokens": 64,
+      "output_tokens": 77
+    },
+    "latency_ms": 27.5
+  }
+}

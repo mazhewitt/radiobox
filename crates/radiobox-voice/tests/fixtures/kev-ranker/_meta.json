@@ -1,0 +1,20 @@
+{
+  "captured_at": "2026-11-26",
+  "rows": 88,
+  "summary": {
+    "right": 84,
+    "wrong_play": 2,
+    "false_refusal": 2,
+    "must_refuse": 20,
+    "must_refuse_refused": 18
+  },
+  "served": {
+    "name": "kev-latest",
+    "run": "jaredpalmer/kev-4b@6cfce5c2fa4b4bd64026336ab649c5ca78857d52",
+    "base": "Qwen/Qwen3.5-4B-Base",
+    "lora": 16,
+    "backend": "mlx",
+    "dtype": "bfloat16",
+    "temperature": 2.406050072164233
+  }
+}

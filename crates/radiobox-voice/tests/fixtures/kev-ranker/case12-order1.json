@@ -1,0 +1,52 @@
+{
+  "case": 12,
+  "order": 1,
+  "query": "desert island disks",
+  "candidates": [
+    "Discs of the Year",
+    "Desert Island Discs",
+    "Island Stories"
+  ],
+  "accept": [
+    "Desert Island Discs"
+  ],
+  "src": "authored",
+  "request_body": "{\"model\":\"kev-latest\",\"state\":\"The user asked to play: \\\"desert island disks\\\"\",\"questions\":{\"r\":{\"type\":\"choice\",\"instructions\":\"Which BBC programme title genuinely matches what the user asked for? A wrong programme is worse than none.\",\"criteria\":{\"Discs of the Year\":null,\"Desert Island Discs\":null,\"Island Stories\":null,\"none\":\"None of the listed titles genuinely matches what the user asked for\"}}}}",
+  "request": {
+    "model": "kev-latest",
+    "state": "The user asked to play: \"desert island disks\"",
+    "questions": {
+      "r": {
+        "type": "choice",
+        "instructions": "Which BBC programme title genuinely matches what the user asked for? A wrong programme is worse than none.",
+        "criteria": {
+          "Discs of the Year": null,
+          "Desert Island Discs": null,
+          "Island Stories": null,
+          "none": "None of the listed titles genuinely matches what the user asked for"
+        }
+      }
+    }
+  },
+  "response": {
+    "model": "kev-latest",
+    "answers": {
+      "r": {
+        "type": "choice",
+        "choice": "Desert Island Discs",
+        "confidence": 0.9033,
+        "probabilities": {
+          "Discs of the Year": 0.0142,
+          "Desert Island Discs": 0.9275,
+          "Island Stories": 0.0089,
+          "none": 0.0495
+        }
+      }
+    },
+    "usage": {
+      "input_tokens": 70,
+      "output_tokens": 88
+    },
+    "latency_ms": 27.3
+  }
+}

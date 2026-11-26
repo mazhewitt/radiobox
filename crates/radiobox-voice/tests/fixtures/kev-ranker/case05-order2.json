@@ -1,0 +1,55 @@
+{
+  "case": 5,
+  "order": 2,
+  "query": "food programme",
+  "candidates": [
+    "The Food Programme",
+    "Food and Drink",
+    "The Great British Bake Off",
+    "Saturday Kitchen"
+  ],
+  "accept": [
+    "The Food Programme"
+  ],
+  "src": "prod",
+  "request_body": "{\"model\":\"kev-latest\",\"state\":\"The user asked to play: \\\"food programme\\\"\",\"questions\":{\"r\":{\"type\":\"choice\",\"instructions\":\"Which BBC programme title genuinely matches what the user asked for? A wrong programme is worse than none.\",\"criteria\":{\"The Food Programme\":null,\"Food and Drink\":null,\"The Great British Bake Off\":null,\"Saturday Kitchen\":null,\"none\":\"None of the listed titles genuinely matches what the user asked for\"}}}}",
+  "request": {
+    "model": "kev-latest",
+    "state": "The user asked to play: \"food programme\"",
+    "questions": {
+      "r": {
+        "type": "choice",
+        "instructions": "Which BBC programme title genuinely matches what the user asked for? A wrong programme is worse than none.",
+        "criteria": {
+          "The Food Programme": null,
+          "Food and Drink": null,
+          "The Great British Bake Off": null,
+          "Saturday Kitchen": null,
+          "none": "None of the listed titles genuinely matches what the user asked for"
+        }
+      }
+    }
+  },
+  "response": {
+    "model": "kev-latest",
+    "answers": {
+      "r": {
+        "type": "choice",
+        "choice": "The Food Programme",
+        "confidence": 0.8214,
+        "probabilities": {
+          "The Food Programme": 0.8571,
+          "Food and Drink": 0.032,
+          "The Great British Bake Off": 0.0062,
+          "Saturday Kitchen": 0.0221,
+          "none": 0.0826
+        }
+      }
+    },
+    "usage": {
+      "input_tokens": 70,
+      "output_tokens": 95
+    },
+    "latency_ms": 27.9
+  }
+}

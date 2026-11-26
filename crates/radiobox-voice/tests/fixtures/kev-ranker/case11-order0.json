@@ -1,0 +1,55 @@
+{
+  "case": 11,
+  "order": 0,
+  "query": "the archers",
+  "candidates": [
+    "Archive on 4",
+    "The Archers",
+    "Ambridge Extra",
+    "The Archers Omnibus"
+  ],
+  "accept": [
+    "The Archers"
+  ],
+  "src": "authored",
+  "request_body": "{\"model\":\"kev-latest\",\"state\":\"The user asked to play: \\\"the archers\\\"\",\"questions\":{\"r\":{\"type\":\"choice\",\"instructions\":\"Which BBC programme title genuinely matches what the user asked for? A wrong programme is worse than none.\",\"criteria\":{\"Archive on 4\":null,\"The Archers\":null,\"Ambridge Extra\":null,\"The Archers Omnibus\":null,\"none\":\"None of the listed titles genuinely matches what the user asked for\"}}}}",
+  "request": {
+    "model": "kev-latest",
+    "state": "The user asked to play: \"the archers\"",
+    "questions": {
+      "r": {
+        "type": "choice",
+        "instructions": "Which BBC programme title genuinely matches what the user asked for? A wrong programme is worse than none.",
+        "criteria": {
+          "Archive on 4": null,
+          "The Archers": null,
+          "Ambridge Extra": null,
+          "The Archers Omnibus": null,
+          "none": "None of the listed titles genuinely matches what the user asked for"
+        }
+      }
+    }
+  },
+  "response": {
+    "model": "kev-latest",
+    "answers": {
+      "r": {
+        "type": "choice",
+        "choice": "The Archers",
+        "confidence": 0.85,
+        "probabilities": {
+          "Archive on 4": 0.0201,
+          "The Archers": 0.88,
+          "Ambridge Extra": 0.0092,
+          "The Archers Omnibus": 0.0264,
+          "none": 0.0644
+        }
+      }
+    },
+    "usage": {
+      "input_tokens": 73,
+      "output_tokens": 94
+    },
+    "latency_ms": 40.7
+  }
+}
