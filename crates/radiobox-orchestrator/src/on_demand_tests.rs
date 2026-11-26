@@ -606,3 +606,100 @@ fn group_3_changes_no_play_decision() {
         }
     }
 }
+
+// ── the same outcomes with a Kev probability (kev-ranker, task 5.6) ───────
+//
+// The tests above pass `confidence: None`, which is what Gemma returns. Kev
+// always reports its top probability; these are the same outcomes with one.
+
+fn kev_picked(index: usize, p: f32) -> anyhow::Result<RankResult> {
+    Ok(RankResult::Picked {
+        index,
+        reason: None,
+        confidence: Some(p),
+    })
+}
+
+#[test]
+fn every_classified_kev_outcome_maps_to_its_play_or_refuse() {
+    // `every_classified_llm_outcome_maps_to_todays_play_or_refuse` with Kev's
+    // probabilities: a play-band pick plays the subset candidate it names, and
+    // `none` refuses however sure Kev is of it.
+    let a = candidate("m001n1q3", "PM", 0.8);
+    let b = candidate("b000yyyy", "PM News", 0.7);
+    let subset = vec![&a, &b];
+
+    let cases: Vec<(anyhow::Result<RankResult>, bool, &str, Option<&Candidate>)> = vec![
+        (kev_picked(1, 0.8552), false, "llm_ranked", Some(&b)),
+        (kev_picked(0, 0.6), true, "llm_ranked", Some(&a)),
+        (
+            Ok(RankResult::NoMatch {
+                confidence: Some(0.789),
+            }),
+            false,
+            "llm_none",
+            None,
+        ),
+        (
+            Ok(RankResult::NoMatch {
+                confidence: Some(0.2),
+            }),
+            false,
+            "llm_none",
+            None,
+        ),
+        (Ok(RankResult::Invalid), false, "llm_invalid", None),
+        (
+            Err(anyhow::anyhow!("POST http://kev/v1/systemone")),
+            false,
+            "fallback_no_opinion",
+            Some(&a),
+        ),
+        (
+            Err(anyhow::anyhow!("POST http://kev/v1/systemone")),
+            true,
+            "fallback_low_confidence",
+            None,
+        ),
+    ];
+
+    for (ranked, below_min_plausible, expected_path, expected_play) in cases {
+        let (outcome, path, no_opinion, unsure) =
+            classify_llm_outcome(ranked, below_min_plausible, &RankerBands::default());
+        assert_eq!(path, expected_path);
+        let (verdict, trigger) = verdict_for_outcome(&outcome, &subset, no_opinion, unsure);
+        if expected_path == "llm_ranked" {
+            assert_eq!(trigger, None, "a play-band pick plays unconfirmed");
+        }
+        assert_eq!(
+            verdict.into_pick().as_ref(),
+            expected_play,
+            "rank_path={expected_path}"
+        );
+    }
+}
+
+#[test]
+fn a_phonetic_kev_play_band_pick_is_still_ambiguous() {
+    // `a_phonetic_pick_is_ambiguous_even_when_the_llm_chose_it` with a Kev
+    // play-band probability: the band does not override the sound-alike rule.
+    let a = candidate("b006qk11", "Less Ordinary", 0.5);
+    let b = phonetic_candidate("p02nrss1", "More or Less", 0.5);
+    let subset = vec![&a, &b];
+
+    let (outcome, rank_path, no_opinion, unsure) =
+        classify_llm_outcome(kev_picked(1, 0.95), false, &RankerBands::default());
+    assert_eq!(rank_path, "llm_ranked");
+    assert!(!no_opinion);
+    assert!(!unsure);
+
+    let (verdict, trigger) = verdict_for_outcome(&outcome, &subset, no_opinion, unsure);
+    assert_eq!(trigger, Some(ConfirmTrigger::Phonetic));
+    assert_eq!(
+        verdict,
+        ResolutionVerdict::Ambiguous {
+            pick: b.clone(),
+            alternatives: vec![a.clone()],
+        }
+    );
+}

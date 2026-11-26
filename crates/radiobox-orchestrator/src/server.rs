@@ -858,7 +858,8 @@ pub async fn run_server(config: Config) -> Result<()> {
     // first probe is deliberately delayed so a cold start isn't competing
     // with the warm-up above and the resolver's browser launch.
     // See `crate::ranker_probe`.
-    tokio::spawn(crate::ranker_probe::run_ranker_probe(
+    tokio::spawn(crate::ranker_probe::run_ranker_probe_for(
+        state.config.subsystems.ranker.clone(),
         state.voice_config.as_ref().clone(),
         state.ranker_probe.clone(),
         state.tool_call_probe.clone(),

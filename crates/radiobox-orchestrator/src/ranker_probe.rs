@@ -44,6 +44,9 @@ use radiobox_voice::types::{Input, VoiceError};
 use radiobox_voice::VoiceConfig;
 use tokio::sync::RwLock;
 
+use crate::ranker_backend::RankerBackend;
+use crate::ranker_probe_kev::probe_backend_once;
+
 /// The synthetic query. It is deliberately unambiguous against
 /// [`PROBE_CANDIDATES`] so that a `null` answer is real evidence of a sick
 /// ranker rather than a defensible judgement call.
@@ -82,7 +85,7 @@ pub struct RankerProbeResult {
 }
 
 impl RankerProbeResult {
-    fn healthy() -> Self {
+    pub(crate) fn healthy() -> Self {
         Self {
             ok: true,
             reason: None,
@@ -90,7 +93,7 @@ impl RankerProbeResult {
         }
     }
 
-    fn degraded(reason: impl Into<String>) -> Self {
+    pub(crate) fn degraded(reason: impl Into<String>) -> Self {
         Self {
             ok: false,
             reason: Some(reason.into()),
@@ -263,13 +266,35 @@ pub async fn run_ranker_probe(
     initial_delay: Duration,
     interval: Duration,
 ) {
+    run_ranker_probe_for(
+        RankerBackend::Gemma,
+        cfg,
+        state,
+        tool_call_state,
+        initial_delay,
+        interval,
+    )
+    .await
+}
+
+/// [`run_ranker_probe`] with the ranker half on the configured `backend`
+/// ([`crate::ranker_probe_kev::probe_backend_once`]). The tool-call half
+/// always uses the Ollama `cfg`.
+pub async fn run_ranker_probe_for(
+    backend: RankerBackend,
+    cfg: VoiceConfig,
+    state: Arc<RankerProbeState>,
+    tool_call_state: Arc<ToolCallProbeState>,
+    initial_delay: Duration,
+    interval: Duration,
+) {
     tokio::time::sleep(initial_delay).await;
     let mut ticker = tokio::time::interval(interval);
     loop {
         // `interval` fires its first tick immediately, which is what we want
         // here: the startup delay has already elapsed.
         ticker.tick().await;
-        let result = probe_once(&cfg).await;
+        let result = probe_backend_once(&backend, &cfg).await;
         if !result.ok {
             tracing::warn!(
                 target: "ranker_probe",

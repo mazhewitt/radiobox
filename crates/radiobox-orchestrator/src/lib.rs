@@ -22,6 +22,7 @@ pub mod preferences;
 pub mod ranker_backend;
 pub mod ranker_bands;
 pub mod ranker_probe;
+pub mod ranker_probe_kev;
 pub mod ranking;
 pub mod reclaim;
 pub mod resolve;
