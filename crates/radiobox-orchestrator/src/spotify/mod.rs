@@ -205,6 +205,13 @@ impl SpotifyClient {
         self.play_confirm_timeout = timeout;
         self
     }
+
+    /// Test seam: remember `id` as the device the last play started on, as a
+    /// successful `play_context` would.
+    #[cfg(test)]
+    pub(crate) fn seed_played_device_for_test(&self, id: &str) {
+        *self.played_device_id.lock().unwrap() = Some(id.to_string());
+    }
 }
 
 #[cfg(test)]

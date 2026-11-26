@@ -1,5 +1,6 @@
 //! StopEverythingSkill — `stop everything`. Cancels any running timer,
-//! silences an active chime, stops resolver playback. Owns its dispatch
+//! silences an active chime, stops resolver playback, pauses Spotify when
+//! librespot reports it playing. Owns its dispatch
 //! directly. Failure is silent (`SkillFailure::silent()`).
 //!
 //! The claim regex is `^stop everything$` (fully anchored exact match),
@@ -121,6 +122,15 @@ pub(crate) async fn dispatch_stop_everything(
     ctx.state.chime.silence_all().await;
     if let Err(err) = resolve::stop(ctx.state.config.as_ref()).await {
         tracing::warn!(error = %err, "panic verb: resolver stop failed");
+    }
+    // Spotify can play on the Radiobox whatever the current provider (e.g.
+    // started from a phone while a BBC stream plays). Pause it only when
+    // librespot reports it playing — no Web API call otherwise — and aim at
+    // the played device so a session moved to a phone is left alone.
+    if ctx.state.spotify_client.activity.is_playing() {
+        if let Err(err) = ctx.state.spotify_client.pause_played_device().await {
+            tracing::warn!(error = ?err, "panic verb: spotify pause failed");
+        }
     }
     // Playback intent: the user said "stop everything" — durable
     // intent until they ask for play/resume again. No auto resume on

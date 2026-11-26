@@ -208,7 +208,7 @@ While a timer chime is actively playing, the orchestrator SHALL interpret Gemma'
 
 ### Requirement: Panic verb silences chime, cancels timer, and stops radio in one command
 
-The system SHALL accept "stop everything" / "shut up" / "cancel everything" as a panic verb. Gemma SHALL select the `stop_everything` tool for these utterances. The orchestrator SHALL cancel any running timer, silence any active chime, and stop radio playback in a single dispatch arm.
+The system SHALL accept "stop everything" / "shut up" / "cancel everything" as a panic verb. Gemma SHALL select the `stop_everything` tool for these utterances. The orchestrator SHALL cancel any running timer, silence any active chime, stop radio playback, and pause Spotify on the Radiobox when it is playing there (whatever the current provider) in a single dispatch arm. The Spotify pause SHALL be aimed at the device the last play started on, so a session that has moved to another device is left alone. When Spotify is not playing on the Radiobox the panic verb SHALL make no Spotify request. A failed Spotify pause SHALL be logged and not spoken.
 
 #### Scenario: Panic verb during chime and radio
 
@@ -218,6 +218,19 @@ The system SHALL accept "stop everything" / "shut up" / "cancel everything" as a
 - **AND** the orchestrator's `execute_stop_everything` cancels ALL running timers, then silences the chime, then stops playback
 - **AND** the response result carries `cancelled_timer: true` and `cancelled_timer_count`
 - **AND** the confirmation seam dispatches the canned WAV `stopped-everything` to the satellite (`POST /play-canned/stopped-everything`)
+
+#### Scenario: Panic verb pauses Spotify playing on the Radiobox whatever the provider
+
+- **WHEN** a BBC stream is playing AND Spotify was started on the Radiobox from a phone, so both play
+- **AND** the user says "Hey Jarvis, stop everything"
+- **THEN** the BBC stream stops AND Spotify is paused on the device the last play started on
+- **AND** neither source resumes on the next listen window
+
+#### Scenario: Panic verb with Spotify idle makes no Spotify request
+
+- **WHEN** Spotify is not playing on the Radiobox
+- **AND** the user says "Hey Jarvis, stop everything"
+- **THEN** the radio stops as before AND no Spotify request is made
 
 ### Requirement: Timer state persists across orchestrator restarts
 

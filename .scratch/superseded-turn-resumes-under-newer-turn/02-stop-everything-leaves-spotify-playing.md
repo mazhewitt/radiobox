@@ -1,6 +1,6 @@
 # "Stop everything" leaves Spotify playing when the orchestrator thinks the provider is BBC
 
-Status: ready-for-agent (decided 2026-11-24, Maz — see "Decided 2026-11-24"; two units, orchestrator-only, offline-verifiable; do one per iteration) — was: needs-triage
+Status: ready-for-agent (unit 1 done 2026-11-26, on main, not deployed; unit 2 open) — was: ready-for-agent (decided 2026-11-24, Maz — see "Decided 2026-11-24"; two units, orchestrator-only, offline-verifiable; do one per iteration) — was: needs-triage
 Reported: 2026-11-24
 Reporter: mazda (via the 2026-11-23 Spotify session)
 Related: `01-old-turn-ending-closes-the-newer-window.md` (how the state arose), spec `openspec/specs/voice-timers` ("Panic verb silences chime, cancels timer, and stops radio in one command")
@@ -81,3 +81,23 @@ How the state arises without bug `01`: Spotify is started on `Radiobox` from the
 while a BBC stream plays. Use that as the test's setup story.
 
 ## Comments
+
+- 2026-11-26 (claude): unit 1 built.
+  - `dispatch_stop_everything` pauses Spotify with `pause_played_device` when
+    `PlayerActivity::is_playing()` (new, `spotify/autoresume.rs`: a `playing` event has
+    arrived and no `paused`/`stopped` since). It runs after the resolver stop and before
+    the confirmation. A failure is logged, not spoken.
+  - Spec `voice-timers`: the panic-verb requirement now names Spotify; two scenarios
+    added ("Panic verb pauses Spotify playing on the Radiobox whatever the provider",
+    "Panic verb with Spotify idle makes no Spotify request").
+  - Tests: `skills/stop_everything_spotify_tests.rs`, both mutation-checked (pause
+    removed; bare pause in place of the device-aimed one; the gate forced on; the user
+    stop removed).
+  - There is no MCP `stop_everything` tool, so there was no second surface to cover.
+  - Limits worth knowing:
+    - After an orchestrator restart nothing is paused until librespot sends a fresh
+      `playing` event, because the state starts empty.
+    - When Spotify was started from the phone and no play has gone through the
+      orchestrator since boot, no device is remembered and `pause_played_device` falls
+      back to the bare pause, as it already does for the wake pause. Librespot has just
+      reported `playing`, so the active session is the Radiobox in that case.

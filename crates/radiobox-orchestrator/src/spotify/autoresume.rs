@@ -114,6 +114,13 @@ impl PlayerActivity {
             .is_some_and(|t| t >= at)
     }
 
+    /// Whether librespot's last player event was `playing` (a `playing` has
+    /// arrived and no `paused`/`stopped` since).
+    pub fn is_playing(&self) -> bool {
+        let a = self.0.lock().unwrap();
+        a.last_playing_at.is_some() && a.left_playing_at.is_none()
+    }
+
     /// A voice pause/stop whose Web API call FAILED (e.g. 404 against a
     /// drifted or restarting librespot). The intent is only moved to
     /// `UserStopped` on a successful stop, so without this the resume would
