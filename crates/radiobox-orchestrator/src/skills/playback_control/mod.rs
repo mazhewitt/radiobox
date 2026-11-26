@@ -249,8 +249,17 @@ impl PlaybackControlSkill {
             return None;
         }
         let normalised = normalise_utterance(&utt.text);
+        let action = Self::match_normalised(&normalised)
+            .or_else(|| Self::match_normalised(stray_play_volume_remainder(&normalised)?))?;
+        Some(ResolvedCommand {
+            playable: ResolvedPlayable::Playback(action),
+            heard_text: utt.text.trim().to_string(),
+        })
+    }
+
+    fn match_normalised(normalised: &str) -> Option<PlaybackAction> {
         for entry in PLAYBACK_PATTERNS.iter() {
-            let Some(caps) = entry.regex.captures(&normalised) else {
+            let Some(caps) = entry.regex.captures(normalised) else {
                 continue;
             };
             let action = match (entry.action, entry.handler) {
@@ -263,13 +272,21 @@ impl PlaybackControlSkill {
                 },
                 (None, None) => continue,
             };
-            return Some(ResolvedCommand {
-                playable: ResolvedPlayable::Playback(action),
-                heard_text: utt.text.trim().to_string(),
-            });
+            return Some(action);
         }
         None
     }
+}
+
+/// ASR sometimes hears "volume seven" as "play volume 7"
+/// (.scratch/asr-initial-prompt-play-bias/02). For `play volume …` /
+/// `play set volume …`, return the utterance without the stray "play" so the
+/// existing anchored volume patterns decide (only volume patterns begin
+/// "volume" / "set volume"), so "play volume 4 by black sabbath" still falls
+/// through.
+fn stray_play_volume_remainder(normalised: &str) -> Option<&str> {
+    let rest = normalised.strip_prefix("play ")?;
+    (rest.starts_with("volume ") || rest.starts_with("set volume ")).then_some(rest)
 }
 
 impl Default for PlaybackControlSkill {

@@ -1,6 +1,6 @@
 # "Play volume 7" should set the volume: a volume command with a stray leading "play"
 
-Status: ready-for-agent (2026-11-24 — decided by Maz; one deterministic claim, orchestrator-only, offline-verifiable)
+Status: done (2026-11-26, on main, not deployed: the Pi deploy of the same morning shipped the commit before it) — was: ready-for-agent (2026-11-24 — decided by Maz; one deterministic claim, orchestrator-only, offline-verifiable)
 Priority: low (the `sentence5` ASR prompt already fixes the clip that showed it; this is the backstop that survives an ASR change)
 Reported: 2026-11-24
 Reporter: mazda (via the 2026-11-23 Spotify session), written up by claude
@@ -58,3 +58,20 @@ Spec: add the scenario to the capability that holds the spoken volume commands
 record it with `python3 scripts/spec_trace.py apply`.
 
 ## Comments
+
+- 2026-11-26 (claude): built.
+  - `PlaybackControlSkill::match_regex` (`skills/playback_control/mod.rs`) tries the
+    utterance as heard; if nothing claims it and it starts `play volume ` or
+    `play set volume `, it tries again without the "play". The existing anchored volume
+    patterns decide, so there is no second parser.
+  - Spec: `playback`, scenario 'Voice utterance "play volume 7" with a stray leading
+    "play" sets volume 7'.
+  - Tests: `voice_utterance_play_volume_7_e2e_posts_absolute_percent_70` (`volume.rs`)
+    and the table `stray_leading_play_volume_shape_claims_only_whole_volume_commands`
+    (`volume_set_voice_tests.rs`). Both red before the change, and red again with the
+    new function made to return nothing.
+  - Follows from the design, not in the table above: "play set the volume to 7" is
+    claimed too; "play volume 12" is not claimed, exactly as "volume 12" is not.
+  - No picker, aggregator or decider corpus row has this shape, so none changed.
+  - The assumption about a bare "play volume 4" stands unchallenged: nothing in the
+    corpus asks for an album of that name.

@@ -1014,6 +1014,13 @@ The voice surface SHALL claim the following utterances via regex on the fast pat
 - **WHEN** the satellite captures an utterance transcribed as "set the volume to 3"
 - **THEN** the voice tool layer parses it to `PlaybackAction::VolumeSet(3)`
 
+#### Scenario: Voice utterance "play volume 7" with a stray leading "play" sets volume 7
+
+- **WHEN** the satellite captures an utterance transcribed as "play volume 7" (the user said "volume seven"; ASR added a leading "play")
+- **THEN** the voice tool layer drops the stray "play" and parses the rest exactly as "volume 7", to `PlaybackAction::VolumeSet(7)` via regex (no LLM call)
+- **AND** the resolver receives `{ "absolute_percent": 70 }`
+- **AND** "play set volume 7", "play volume up" and "play volume down" are handled the same way, while "play volume 4 by black sabbath" and "play volume one of the proms" are not claimed and fall through to normal routing
+
 #### Scenario: Out-of-range level via MCP returns graceful refusal (JSON only)
 
 - **WHEN** an MCP client POSTs `{ "action": "volume_set", "level": 12 }`

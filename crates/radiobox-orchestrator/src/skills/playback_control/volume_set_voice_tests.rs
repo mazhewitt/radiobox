@@ -55,3 +55,36 @@ async fn volume_seven_word_form_dispatches_same_envelope_as_volume_7() {
     assert_eq!(word.via, digit.via);
     assert!(word.confirmation.is_none() && digit.confirmation.is_none());
 }
+
+/// A volume command heard with a stray leading "play" is claimed as the same
+/// command without it; content requests that merely start "play volume …"
+/// are not claimed and fall through to normal routing.
+#[test]
+fn stray_leading_play_volume_shape_claims_only_whole_volume_commands() {
+    let claims = [
+        ("play volume 7", PlaybackAction::VolumeSet(7)),
+        ("play volume seven", PlaybackAction::VolumeSet(7)),
+        ("Play volume seven.", PlaybackAction::VolumeSet(7)),
+        ("play set volume 7", PlaybackAction::VolumeSet(7)),
+        ("play volume up", PlaybackAction::VolumeUp),
+        ("play volume down", PlaybackAction::VolumeDown),
+    ];
+    for (heard, want) in claims {
+        let got = PlaybackControlSkill::match_regex(&Utterance::text(heard))
+            .unwrap_or_else(|| panic!("{heard:?} must be claimed"));
+        assert_eq!(
+            got.playable,
+            ResolvedPlayable::Playback(want),
+            "{heard:?} must dispatch as {want:?}"
+        );
+    }
+    for heard in [
+        "play volume 4 by black sabbath",
+        "play volume one of the proms",
+    ] {
+        assert!(
+            PlaybackControlSkill::match_regex(&Utterance::text(heard)).is_none(),
+            "{heard:?} must fall through to normal routing"
+        );
+    }
+}

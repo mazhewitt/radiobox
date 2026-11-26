@@ -431,6 +431,43 @@ mod tests {
         assert!(outcome.confirmation.is_none(), "silent on success");
     }
 
+    /// End-to-end: ASR heard "volume seven" as "play volume 7". The stray
+    /// leading "play" is stripped and the rest is claimed by the same regex
+    /// fast path (no LLM call): the resolver receives `{ "absolute_percent": 70 }`.
+    // spec: playback/voice-utterance-play-volume-7-with-a-stray-leading-play-sets-volume-7
+    #[tokio::test]
+    async fn voice_utterance_play_volume_7_e2e_posts_absolute_percent_70() {
+        use radiobox_voice::skill::{Skill, Utterance};
+
+        let resolver = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/volume/host"))
+            .and(wiremock::matchers::body_json(
+                json!({ "absolute_percent": 70 }),
+            ))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "volume_percent": 70,
+                "clamped": false,
+            })))
+            .expect(1)
+            .mount(&resolver)
+            .await;
+
+        let ctx = bbc_ctx_with_resolver(resolver.uri());
+        let skill = super::super::PlaybackControlSkill::new();
+        let outcome = skill
+            .try_dispatch(&ctx, &Utterance::text("play volume 7"))
+            .await
+            .expect("regex must claim 'play volume 7'")
+            .expect("dispatch must succeed");
+
+        assert_eq!(outcome.via, IntentVia::Regex, "no LLM call");
+        assert_eq!(outcome.result["action"], "volume_set");
+        assert_eq!(outcome.result["level"], 7u64);
+        assert_eq!(outcome.result["volume_percent"], 70u64);
+        assert!(outcome.confirmation.is_none(), "silent on success");
+    }
+
     /// Spec scenario "Set volume 0 lands at host master 0%": level=0 POSTs
     /// `{ "absolute_percent": 0 }` to the resolver and reports `volume_percent: 0`.
     /// (The "subsequent volume_up from 0 lands at 10%" clause of the scenario is
