@@ -26,7 +26,7 @@ pub use errors::{
     map_resolver_error_for_skill, skill_failure_to_app_error, spoken_error_message,
     take_skill_failure_tts_diagnostics, voice_error_response_with_policy, AppError,
 };
-pub use listening::attempt_implicit_unpause;
+pub use listening::{attempt_implicit_unpause, resume_paused_sources};
 pub use playback::{execute_playback_control, record_bbc_play, record_last_bbc};
 pub use shopping::execute_add_to_shopping_list;
 pub use tools::handled_tool_names;

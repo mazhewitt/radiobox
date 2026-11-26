@@ -92,6 +92,14 @@ pub mod intent {
 
 pub use intent::{PlaybackIntent, PriorState};
 
+/// The sources a wake pause was issued to, recorded for the listen window so
+/// its end resumes exactly those (audio-duck-on-wake, two sources).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct PausedSources {
+    pub bbc: bool,
+    pub spotify: bool,
+}
+
 /// Listen-window token. Monotonic, minted by `Conversation::start`. This
 /// is the duck/resume CAS token; it is distinct from [`Epoch`] (the
 /// per-turn override axis introduced alongside it).
@@ -299,6 +307,10 @@ struct ConversationState {
     /// turn (chime-active path). Cleared on `complete` / `cancel` after
     /// the chime restore POST.
     chime_ducked: bool,
+    /// What the wake pauses of the current duck paused. `None` until
+    /// `/listening/start` records it (end-of-listen then resumes the current
+    /// provider, as before). Kept when a superseding wake re-keys the duck.
+    paused: Option<PausedSources>,
 
     // --- conversation identity ---
     /// "Same conversation?" axis. Minted fresh per wake in `begin_turn`.
@@ -326,6 +338,7 @@ impl ConversationState {
             current: None,
             intent: PlaybackIntent::Idle,
             chime_ducked: false,
+            paused: None,
             id: SessionId(0),
             epoch: 0,
             phase: Phase::Idle,
@@ -428,6 +441,7 @@ impl Conversation {
                         prior: PriorState { provider },
                         token,
                     };
+                    s.paused = None;
                 }
                 // A superseding wake inherits the owed resume: re-key the
                 // duck to the new window (keeping `prior`) so its
@@ -761,6 +775,20 @@ impl Conversation {
         self.end_listen_inner(state, token).await;
     }
 
+    /// Record the sources `/listening/start` is pausing for window `token`,
+    /// merged with any a superseded window's duck already owes. No-op once
+    /// the window has ended or a newer one has begun.
+    pub async fn note_wake_pauses(&self, token: ListenToken, paused: PausedSources) {
+        let mut s = self.state.lock().await;
+        if s.current == Some(token) {
+            let had = s.paused.unwrap_or_default();
+            s.paused = Some(PausedSources {
+                bbc: had.bbc || paused.bbc,
+                spotify: had.spotify || paused.spotify,
+            });
+        }
+    }
+
     /// Read-only view of the currently active token. For `/health` and
     /// diagnostics.
     pub async fn current(&self) -> Option<ListenToken> {
@@ -878,15 +906,18 @@ impl Conversation {
             claimed
         };
 
-        let owes_resume = {
+        let paused = {
             let s = self.state.lock().await;
-            matches!(s.intent, PlaybackIntent::ListenDucked { .. })
+            if !matches!(s.intent, PlaybackIntent::ListenDucked { .. }) {
+                return;
+            }
+            s.paused
         };
-        if !owes_resume {
-            return;
-        }
 
-        crate::http::attempt_implicit_unpause(state).await;
+        match paused {
+            Some(paused) => crate::http::resume_paused_sources(state, paused).await,
+            None => crate::http::attempt_implicit_unpause(state).await,
+        }
 
         let mut s = self.state.lock().await;
         if let PlaybackIntent::ListenDucked { token: t, .. } = s.intent {

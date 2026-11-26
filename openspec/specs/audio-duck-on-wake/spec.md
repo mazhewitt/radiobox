@@ -11,6 +11,9 @@ When the wake-word service detects a wake word above the configured confidence t
 - **`current_provider == Spotify`**: pause the Spotify Connect stream via `PUT /v1/me/player/pause` on the named librespot device: the request carries the device id the last successful `play_spotify` started playback on, so a session since moved to another device is left alone. With no id remembered (Spotify started from the app, or the orchestrator restarted) the request carries none; no device lookup is added to the wake path. The orchestrator SHALL NOT issue `resolve::pause` on this branch — the resolver / mpv only owns BBC content, so calling it would be a wasted round trip while the Spotify stream kept playing over the user's voice. The response SHALL be `{paused: <bool>, source: "spotify"}`, where `paused` is `true` when the Spotify API accepted the pause and `false` when the pause attempt failed (degraded client, no active device, network error). A failed Spotify pause SHALL NOT fail `/listening/start` — the listen window still opens; the satellite captures the user's command as best it can over the residual audio.
 - **`current_provider == Bbc` and resolver playing media** (live radio, podcast, programme): pause mpv via IPC and return `{paused: true}` to the satellite. The pause SHALL preserve playback position (for podcasts) or accept HLS edge-skip on resume (for live radio).
 - **`current_provider == Bbc` and resolver idle or stopped**: return `{paused: false}` — pause is a no-op.
+- **`current_provider == Bbc` and Spotify also playing on the Radiobox** (librespot's last player event was `playing`, e.g. Spotify was started from a phone while a BBC stream played and BBC then became the provider): pause BOTH — the resolver pause above AND the Spotify pause aimed at the remembered device, as on the Spotify branch. The two pauses SHALL be issued concurrently, so the capture starts no later than the slower of the two. The response is the BBC shape with `paused: true` when either pause took effect, plus `spotify_paused: <bool>`. A failed Spotify pause is logged at WARN and does not fail `/listening/start`. With librespot not playing, or when the window owes no resume (`PlaybackIntent` was not `Playing` at the wake, e.g. after a user stop or after the auto-resume gave up on a dead session), no Spotify request is made on this branch.
+
+The orchestrator SHALL record, for the listen window, which sources its wake pause was issued to (BBC, Spotify, both, or neither); end-of-listen resumes exactly those (see "Audio automatically unpauses…" below).
 
 When `current_provider == Spotify` and a chime is also firing, the chime-ducking branch takes precedence (chimes are short and typically need acknowledgement); the Spotify pause SHALL NOT fire on that branch. The unpause path that runs after `/listen` resolves correctly resumes Spotify via the same provider check (see "Audio automatically unpauses…" below).
 
@@ -86,6 +89,32 @@ The single-dependency invariant on the satellite (only depends on orchestrator) 
 - **AND** the orchestrator returns `{paused: false, source: "spotify"}` to the satellite with HTTP 200
 - **AND** the satellite opens the VAD-endpointed capture immediately (the wake window does not block on Spotify health)
 
+#### Scenario: Wake while BBC and Spotify both play pauses and resumes both
+
+- **WHEN** Spotify was started on the Radiobox while a BBC stream played, and BBC is the current provider
+- **AND** librespot's last player event was `playing`
+- **AND** OpenWakeWord reports a detection above threshold
+- **THEN** the orchestrator issues one resolver `/pause` and one Spotify `PUT /v1/me/player/pause` aimed at the Radiobox device, concurrently
+- **AND** the satellite opens the capture
+- **AND** when the listen window ends without a stop, the orchestrator issues one resolver `/unpause` and one Spotify `PUT /v1/me/player/play`
+- **AND** `PlaybackIntent` transitions to `Playing`
+
+#### Scenario: Wake while only BBC plays makes no Spotify request
+
+- **WHEN** BBC is the current provider
+- **AND** librespot's last player event was not `playing`
+- **AND** OpenWakeWord reports a detection above threshold
+- **THEN** the orchestrator pauses through the resolver only and returns `{paused: true}` with no `source`
+- **AND** the window's end resumes through the resolver only
+- **AND** no Spotify Web API request is made during the window
+
+#### Scenario: A user stop during a two-source window resumes neither
+
+- **WHEN** a wake paused both a BBC stream and Spotify
+- **AND** the user says "stop everything" (or another stop) inside the window
+- **THEN** the window's end resumes neither source
+- **AND** `PlaybackIntent` stays `UserStopped`
+
 #### Scenario: Pause preserves podcast playback position
 
 - **WHEN** a podcast is playing (Tier 1 RSS)
@@ -114,7 +143,7 @@ Transitions are driven by:
 - **Skill dispatch outcomes**: a successful `play_audio`, `play_live_radio`, `play_spotify`, or `playback_control` Resume transitions to `Playing` (and clears `UserStopped` if set); a successful `playback_control` Stop or Pause, or `stop_everything`, transitions to `UserStopped`.
 - **End-of-listen** (defined below): when state is `ListenDucked`, resumes audio via the provider-appropriate API and transitions to `Playing`; for any other state, end-of-listen is a no-op.
 
-End-of-listen is triggered exactly once per `/listening/start` by whichever of the following arrives first: (a) `/listen` completion (success or error path), (b) `/listening/cancel` from the satellite, or (c) the orchestrator's listen watchdog firing. The listen watchdog fires only after `RADIOBOX_LISTEN_WATCHDOG_MS` with **no sign of life**: a `/listen` turn under the same listen token that is still resolving, or a live follow-up window opened under that token, defers the watchdog until that turn resolves or that window's deadline passes (plus a short grace so the satellite's own `/listening/cancel` normally lands first) — the watchdog measures abandonment from the last sign of life, not from `/listening/start`, so a slow turn's own LLM and TTS time is never counted against the follow-up window it opens. The resume call SHALL branch on the *current* `current_provider` at end-of-listen time: when `Spotify`, resume via `PUT /v1/me/player/play` (no body); when `Bbc`, call the resolver's `/unpause` endpoint. Resume failures SHALL be logged at WARN and SHALL NOT change the `/listen` response.
+End-of-listen is triggered exactly once per `/listening/start` by whichever of the following arrives first: (a) `/listen` completion (success or error path), (b) `/listening/cancel` from the satellite, or (c) the orchestrator's listen watchdog firing. The listen watchdog fires only after `RADIOBOX_LISTEN_WATCHDOG_MS` with **no sign of life**: a `/listen` turn under the same listen token that is still resolving, or a live follow-up window opened under that token, defers the watchdog until that turn resolves or that window's deadline passes (plus a short grace so the satellite's own `/listening/cancel` normally lands first) — the watchdog measures abandonment from the last sign of life, not from `/listening/start`, so a slow turn's own LLM and TTS time is never counted against the follow-up window it opens. The resume SHALL cover exactly the sources the window's wake pause was issued to: Spotify via `PUT /v1/me/player/play` (no body), BBC via the resolver's `/unpause` endpoint, both concurrently when the wake paused both, and neither when it paused neither. A superseding wake that inherits the owed resume also inherits what the earlier wake paused. When no record exists (the window ended before `/listening/start` recorded it, or the content plays in the living room and was not paused), the resume branches on the current `current_provider`: when `Spotify`, resume via `PUT /v1/me/player/play`; when `Bbc`, call the resolver's `/unpause`. Resume failures SHALL be logged at WARN and SHALL NOT change the `/listen` response.
 
 The orchestrator SHALL NOT make resume decisions based on a per-skill `should_unpause_after` flag — resume policy is entirely determined by `PlaybackIntent` state at end-of-listen.
 

@@ -107,21 +107,26 @@ pub(super) async fn post_listening_start(
     // Spotify Connect stream kept playing over the user's voice.
     // Pause failures are logged but don't fail /listening/start;
     // capture still runs.
+    //
+    // Two sources: Spotify is also paused whenever librespot last reported
+    // `playing` (it can play under a BBC provider), and the window records
+    // what it paused so its end resumes exactly that. That extra pause needs
+    // a resume owed (`ListenDucked`): after a user stop, or an auto-resume
+    // that gave up on a dead session (intent `Idle`), it would only leave
+    // Spotify paused, or poke a session that is gone.
     let provider = state.playback.current_provider().await;
-    if provider == Provider::Spotify {
-        // Aimed at the Radiobox device when a play through this orchestrator
-        // told us its id, so a session moved to a phone is not paused.
-        let paused = match state.spotify_client.pause_played_device().await {
-            Ok(()) => true,
-            Err(err) => {
-                tracing::warn!(
-                    target: "spotify",
-                    error = ?err,
-                    "listening_start: spotify pause failed; capture proceeds with music at full volume"
-                );
-                false
-            }
-        };
+    let owes_resume = matches!(
+        state.conversation.intent().await,
+        crate::conversation::PlaybackIntent::ListenDucked { .. }
+    );
+    let sources = crate::conversation::PausedSources {
+        bbc: provider == Provider::Bbc,
+        spotify: provider == Provider::Spotify
+            || (owes_resume && state.spotify_client.activity.is_playing()),
+    };
+    state.conversation.note_wake_pauses(token, sources).await;
+    if !sources.bbc {
+        let paused = pause_spotify_for_capture(&state).await;
         return Ok(ok(
             Some("listening_start"),
             json!({
@@ -133,20 +138,74 @@ pub(super) async fn post_listening_start(
         ));
     }
 
-    let envelope = resolve::pause(state.config.as_ref())
-        .await
-        .map_err(|err| map_resolve_error("listening_start", err))?;
-    let paused = envelope.state == "paused";
-    Ok(ok(
-        Some("listening_start"),
-        json!({
-            "paused": paused,
-            "state": envelope.state,
-            "title": envelope.title,
-            "listen_token": token,
-            "epoch": epoch,
-        }),
-    ))
+    // Both pauses at once, so the Spotify round trip adds no capture delay
+    // beyond the resolver's own.
+    let spotify_pause = async {
+        if sources.spotify {
+            Some(pause_spotify_for_capture(&state).await)
+        } else {
+            None
+        }
+    };
+    let (envelope, spotify_paused) =
+        tokio::join!(resolve::pause(state.config.as_ref()), spotify_pause);
+    let envelope = envelope.map_err(|err| map_resolve_error("listening_start", err))?;
+    let paused = envelope.state == "paused" || spotify_paused == Some(true);
+    let mut body = json!({
+        "paused": paused,
+        "state": envelope.state,
+        "title": envelope.title,
+        "listen_token": token,
+        "epoch": epoch,
+    });
+    if let Some(spotify_paused) = spotify_paused {
+        body["spotify_paused"] = json!(spotify_paused);
+    }
+    Ok(ok(Some("listening_start"), body))
+}
+
+/// The wake pause for Spotify, aimed at the Radiobox device when a play
+/// through this orchestrator told us its id, so a session moved to a phone
+/// is not paused. A failure is logged; capture still runs.
+async fn pause_spotify_for_capture(state: &Arc<ServerState>) -> bool {
+    match state.spotify_client.pause_played_device().await {
+        Ok(()) => true,
+        Err(err) => {
+            tracing::warn!(
+                target: "spotify",
+                error = ?err,
+                "listening_start: spotify pause failed; capture proceeds with music at full volume"
+            );
+            false
+        }
+    }
+}
+
+/// End-of-listen resume of exactly the sources the window's wake paused,
+/// concurrently. Failures are logged, as in [`attempt_implicit_unpause`].
+pub async fn resume_paused_sources(
+    state: &Arc<ServerState>,
+    paused: crate::conversation::PausedSources,
+) {
+    let spotify = async {
+        if paused.spotify {
+            if let Err(err) = state.spotify_client.resume().await {
+                tracing::warn!(
+                    target: "spotify",
+                    error = %err,
+                    "implicit unpause (spotify) failed; audio may remain paused"
+                );
+            }
+        }
+    };
+    let bbc = async {
+        if paused.bbc {
+            if let Err(err) = resolve::unpause(state.config.as_ref()).await {
+                tracing::warn!(error = %err, "implicit unpause failed; audio may remain paused");
+            }
+        }
+    };
+    tokio::join!(spotify, bbc);
 }
 
 /// Request body for `POST /spotify/event` — librespot's `--onevent` hook

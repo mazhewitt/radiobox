@@ -1,6 +1,6 @@
 # "Stop everything" leaves Spotify playing when the orchestrator thinks the provider is BBC
 
-Status: ready-for-agent (unit 1 done 2026-11-26, on main, not deployed; unit 2 open) — was: ready-for-agent (decided 2026-11-24, Maz — see "Decided 2026-11-24"; two units, orchestrator-only, offline-verifiable; do one per iteration) — was: needs-triage
+Status: ready-for-human (both units built 2026-11-26, on main, not deployed; one decision open for Maz: the wake while Spotify is the provider and a BBC stream also plays — see the last comment) — was: ready-for-agent (unit 1 done 2026-11-26, on main, not deployed; unit 2 open) — was: ready-for-agent (decided 2026-11-24, Maz — see "Decided 2026-11-24"; two units, orchestrator-only, offline-verifiable; do one per iteration) — was: needs-triage
 Reported: 2026-11-24
 Reporter: mazda (via the 2026-11-23 Spotify session)
 Related: `01-old-turn-ending-closes-the-newer-window.md` (how the state arose), spec `openspec/specs/voice-timers` ("Panic verb silences chime, cancels timer, and stops radio in one command")
@@ -101,3 +101,37 @@ while a BBC stream plays. Use that as the test's setup story.
       orchestrator since boot, no device is remembered and `pause_played_device` falls
       back to the bare pause, as it already does for the wake pause. Librespot has just
       reported `playing`, so the active session is the Radiobox in that case.
+
+- 2026-11-26 (claude): unit 2 built.
+  - The listen window records which sources its wake pause was issued to
+    (`PausedSources { bbc, spotify }` in `conversation.rs`, written by
+    `note_wake_pauses(token, …)` only while that token is current). End-of-listen
+    resumes exactly those, concurrently. A superseding wake inherits what the earlier
+    wake paused. With nothing recorded (living-room zone, or a window that ended first)
+    the old provider-based resume runs.
+  - `/listening/start` with BBC as the provider also pauses Spotify, with
+    `pause_played_device`, when librespot last reported `playing` **and the window owes
+    a resume**. The two pauses run concurrently. The response is the BBC shape plus
+    `spotify_paused`. With Spotify as the provider nothing changed.
+  - The "owes a resume" condition is claude's, forced by an existing test: after the
+    auto-resume gives up on a dead session, librespot never sends `stopped`, so "last
+    reported playing" stays true. Without the condition a wake would pause a Spotify
+    that nothing resumes.
+  - Spec `audio-duck-on-wake`: requirement text extended; scenarios "Wake while BBC and
+    Spotify both play pauses and resumes both", "Wake while only BBC plays makes no
+    Spotify request", "A user stop during a two-source window resumes neither".
+  - Tests: `tests/audio_duck_on_wake_two_sources.rs`, four tests, each
+    mutation-checked.
+  - Unchanged and worth knowing: if the Spotify session moved to a phone during the
+    window, the resume is the bare play, as the existing Spotify resume is, so it lands
+    on the phone.
+
+  **Open for Maz.** The setup story in this issue ("Spotify is started on `Radiobox`
+  from the phone while a BBC stream plays") does not reach the state unit 2 handles.
+  Librespot's `playing` event makes Spotify the provider, so a wake pauses Spotify
+  only and the BBC stream keeps playing under the capture, as it does today. Unit 2
+  covers the other order, which is the 11-23 incident: Spotify playing, then a BBC play
+  takes the provider. Closing the gap means the wake also pausing the resolver when a
+  BBC stream is playing while Spotify is the provider (the resolver's `/state` knows),
+  and resuming it after. Not built: it changes the Spotify-provider wake, which the
+  decision of 11-24 did not cover.
