@@ -1,6 +1,6 @@
 # "Volume up" is heard as "play bob" / "fold him up": the ASR prompt has no volume or stop examples
 
-Status: ready-for-human (decided 2026-11-24, Maz: ship `sentence5`; what is left is yours to schedule — put `sentence5` in `deploy/asr-vocabulary.txt`, `make test-all`, the Studio deploy, then a week's watch for stops nobody asked for) — was: ready-for-human (two candidate prompts measured; choosing one, `make test-all` and the Studio deploy are yours)
+Status: ready-for-human (`sentence5` deployed to the Studio 2026-11-27 20:03 UTC; what is left is the week's watch for stops nobody asked for, to 2026-12-04 — see the last comment) — was: ready-for-human (decided 2026-11-24, Maz: ship `sentence5`; deploy owed) — was: ready-for-human (two candidate prompts measured; choosing one, `make test-all` and the Studio deploy are yours)
 Reported: 2026-11-24
 Reporter: mazda (via the 2026-11-23 Spotify session)
 Related: `.scratch/asr-prod-corpus-eval/02-laptop-handoff.md` (the prompt's gate: re-measure any change with `radiobox-asr-eval` on the Studio), `deploy/asr-vocabulary.txt`
@@ -88,3 +88,17 @@ A deterministic pre-claim for the volume shape with a stray leading verb
   - **It ships on its own**, on the Studio, apart from the Pi release that carries the
     Spotify and listen-window fixes of the same day: a different host and a different
     rollback (put `sentence4` back and redeploy).
+- 2026-11-27 (claude, on Maz's go): **`sentence5` is in prod.**
+  - `deploy/asr-vocabulary.txt` is the measured prompt file, byte for byte (`8dfd1ac1`).
+    `make test-all` green with the dev ASR server restarted on the new prompt.
+  - `make deploy-macstudio` from a clean workspace at `4182293d`, exit 0. The ASR
+    LaunchDaemon plist carries the new prompt and the server restarted (20:03 UTC).
+  - Checks: `eval-asr` on the 91 reference clips against prod, 91 of 91 answered, p50
+    277 ms, p95 332 ms, 78 normalised matches; the 13 misses are digit and spelling
+    forms ("radio 4" for "Radio Four"), none an invented volume or stop command.
+    `make verify-pi-asr` ok.
+  - The open ASR change's prompt rule (`openspec/changes/bump-asr-to-large-v3`) now
+    names volume and stop examples as the accepted exception.
+  - **Watch until 2026-12-04:** the nightly turn audit, for stops (and volume steps)
+    that nobody asked for. Rollback: put `sentence4` back
+    (`jj file show -r a2bd7396 deploy/asr-vocabulary.txt`) and redeploy the Studio.
