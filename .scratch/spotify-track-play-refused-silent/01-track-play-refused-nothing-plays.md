@@ -1,6 +1,6 @@
 # "Play <song> by <artist> on Spotify" finds the song, plays nothing, and reports success
 
-Status: ready-for-human (the false success is fixed and on main 2026-11-24, not deployed; Pi window Wednesday 2026-11-25 evening: Maz runs `make update-pi`, then the live test under "Still open" decides defect 2) — was: ready-for-human (the false success is fixed in the working copy, not deployed; making the track actually play needs one live test on the Pi — see "Still open")
+Status: done (both defects fixed and deployed to the Pi 2026-11-27, orchestrator `eaa5acd`; the live test passed: the track play was refused, retried as its album with the track as the offset, and played — see the last comment) — was: ready-for-human (false success fixed on main 2026-11-24; live test owed) — was: ready-for-human (the false success is fixed in the working copy, not deployed; making the track actually play needs one live test on the Pi — see "Still open")
 Reported: 2026-11-24
 Reporter: mazda ("I had a lot of issues with Spotify search yesterday")
 Related: `.scratch/librespot-connect-session-drift/02-autoresume-ok-but-silent.md` (same 403-taken-as-success mistake, on the auto-resume path), spec `openspec/specs/spotify-playback` ("Spotify Connect device is addressed by name on every play")
@@ -134,3 +134,22 @@ The spoken error for this case was the generic "Spotify isn't reachable". Reword
   Open for Maz: with four failures in four, the album route could be the first choice
   for tracks, not the fallback. That saves one refused request per song and nothing
   else, so it is left as decided.
+
+- 2026-11-27 (claude, deploy window given by Maz): **the album fallback works in prod.**
+  Pi on orchestrator `eaa5acd` (`make update-pi` exit 0, `make verify-pi` 90 ok, 0
+  failed). One live play through `POST :8080/mcp/tools/play_spotify`
+  `{"track":"generals and majors","artist":"xtc"}`, times UTC:
+
+  | Time | Log line |
+  |---|---|
+  | 19:50:51.005 | search picked `spotify:track:3jJm28Q9MEhnRbxk2LdfkK` |
+  | 19:50:51.352 | `track play returned 403 Restriction violated — retrying at once as its album with the track as the offset`, album `spotify:album:6sLuXZdrb1cmsAnfrmgbrU` |
+  | 19:50:51.446 | `track play fallback to album context started` |
+  | 19:50:52.821 | librespot `playing` |
+  | 19:50:57.714 | librespot `paused` (the test's own pause) |
+
+  The tool answered 200 in 0.95 s with `state: playing`, `context_type: track` and the
+  track's name. That is five refusals of the `uris` play in five since 11-23, and the
+  first proof of the `offset` half.
+  Left as decided: the album route stays the fallback, sent at once. Not covered: a
+  bare "play" of a remembered track (the album is not stored).
