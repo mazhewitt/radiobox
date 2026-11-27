@@ -1,6 +1,6 @@
 # "Stop everything" leaves Spotify playing when the orchestrator thinks the provider is BBC
 
-Status: ready-for-human (both units built 2026-11-26, on main, not deployed; one decision open for Maz: the wake while Spotify is the provider and a BBC stream also plays — see the last comment) — was: ready-for-agent (unit 1 done 2026-11-26, on main, not deployed; unit 2 open) — was: ready-for-agent (decided 2026-11-24, Maz — see "Decided 2026-11-24"; two units, orchestrator-only, offline-verifiable; do one per iteration) — was: needs-triage
+Status: done (both units built 2026-11-26 and deployed to the Pi 2026-11-27; the open question was decided 2026-11-27, Maz: keep — see the last comment) — was: ready-for-human (both units built 2026-11-26, on main, not deployed; one decision open for Maz) — was: ready-for-agent (unit 1 done 2026-11-26, on main, not deployed; unit 2 open) — was: ready-for-agent (decided 2026-11-24, Maz — see "Decided 2026-11-24"; two units, orchestrator-only, offline-verifiable; do one per iteration) — was: needs-triage
 Reported: 2026-11-24
 Reporter: mazda (via the 2026-11-23 Spotify session)
 Related: `01-old-turn-ending-closes-the-newer-window.md` (how the state arose), spec `openspec/specs/voice-timers` ("Panic verb silences chime, cancels timer, and stops radio in one command")
@@ -135,3 +135,8 @@ while a BBC stream plays. Use that as the test's setup story.
   BBC stream is playing while Spotify is the provider (the resolver's `/state` knows),
   and resuming it after. Not built: it changes the Spotify-provider wake, which the
   decision of 11-24 did not cover.
+
+- 2026-11-27 (Maz): **decided, keep it as it is.** With Spotify as the provider and a
+  BBC stream also playing, a wake pauses Spotify only and the BBC stream keeps playing
+  under the capture. No code change. Written into spec `audio-duck-on-wake` (the
+  `current_provider == Spotify` bullet).
