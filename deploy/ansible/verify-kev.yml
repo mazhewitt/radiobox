@@ -1,0 +1,33 @@
+---
+# Read-only check (kev-ranker 7.1): an orchestrator host whose ranker backend
+# is Kev can reach the Kev server's port. Modelled on verify-asr.yml: reads
+# `radiobox_kev_url` from inventory and runs a 3-second TCP connect from the
+# target host. Hosts on the Gemma backend (the Pi until its gateway rule
+# lands, the CI fixtures) skip it. Imported by verify.yml.
+
+- name: Verify Kev reachability from orchestrator hosts on the Kev backend
+  hosts: "{{ target | default('laptop_vms') }}"
+  gather_facts: false
+  become: false
+  vars:
+    kev_host: "{{ radiobox_kev_url | regex_replace('^https?://', '') | regex_replace('[:/].*$', '') }}"
+    kev_port: "{{ radiobox_kev_url | regex_replace('^https?://[^:/]+:?', '') | regex_replace('/.*$', '') }}"
+  tasks:
+    - name: Check Kev reachability (backend is kev)
+      when: radiobox_ranker_backend | default('gemma') == 'kev'
+      block:
+        - name: Show target Kev endpoint
+          ansible.builtin.debug:
+            msg: "{{ inventory_hostname }} → {{ kev_host }}:{{ kev_port }} (from radiobox_kev_url={{ radiobox_kev_url }})"
+
+        - name: TCP connect to Kev server
+          ansible.builtin.wait_for:
+            host: "{{ kev_host }}"
+            port: "{{ kev_port | int }}"
+            timeout: 3
+            state: started
+            msg: >-
+              {{ inventory_hostname }} cannot reach Kev at {{ kev_host }}:{{ kev_port }}
+              (radiobox_kev_url). On the Mac Studio: `launchctl print
+              system/co.radiobox.kev-server` and `curl :8009/v1/models`; then
+              check the gateway/firewall between this host and the Studio.

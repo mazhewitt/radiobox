@@ -81,6 +81,10 @@ base_packages:
 # ASR-unreachable surface as a Piper error TTS (5xx to satellite) instead of
 # silently routing audio to the LLM (path removed).
 radiobox_asr_url: "http://192.168.1.117:8645"
+# kev-ranker: Kev on the Mac Studio. The Pi stays on the Gemma ranker
+# (all.yml default) until the gateway lets it reach :8009; then set
+# `radiobox_ranker_backend: "kev"` here.
+radiobox_kev_url: "http://192.168.1.117:{{ radiobox_kev_port }}"
 # Bumped from 500ms 2026-05-18 after live Pi observation: Whisper-base.en on
 # `radiobox_asr_timeout_ms` is NOT set here — it is a single shared value in
 # group_vars/all.yml (3000 ms), which carries the full history and the note

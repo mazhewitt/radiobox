@@ -19,12 +19,17 @@ REPO_ROOT = Path(__file__).resolve().parents[3]
 ROLE = REPO_ROOT / "deploy/ansible/roles/macstudio_kev_server"
 PLIST = ROLE / "templates/co.radiobox.kev-server.plist.j2"
 GROUP_VARS = REPO_ROOT / "deploy/ansible/inventory/group_vars/mac_studios.yml"
+# The port and temperature are shared with the orchestrator env (kev-ranker
+# 6.3), so they live once in all.yml.
+ALL_VARS = REPO_ROOT / "deploy/ansible/inventory/group_vars/all.yml"
+SHARED = ("radiobox_kev_port", "radiobox_kev_temperature")
 PLAYBOOK = REPO_ROOT / "deploy/ansible/macstudio.yml"
 
 
 def var(name: str) -> str:
-    m = re.search(rf"^{name}: (.+)$", GROUP_VARS.read_text(), re.M)
-    assert m, f"{name} not in mac_studios.yml"
+    path = ALL_VARS if name in SHARED else GROUP_VARS
+    m = re.search(rf"^{name}: (.+)$", path.read_text(), re.M)
+    assert m, f"{name} not in {path.name}"
     return m.group(1).strip().strip('"')
 
 

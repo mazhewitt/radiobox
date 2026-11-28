@@ -125,11 +125,11 @@ radiobox_kev_adapter_revision: "6cfce5c2fa4b4bd64026336ab649c5ca78857d52"
 # repeated here so the role can download it before the first offline start.
 radiobox_kev_base_repo: "Qwen/Qwen3.5-4B-Base"
 radiobox_kev_base_revision: "1001bb4d826a52d1f399e183466143f4da7b741b"
-# The checkpoint's fitted temperature. Asserted by the role's health check
-# and by the orchestrator's probe; never passed to the server.
-radiobox_kev_temperature: 2.41
+# The checkpoint's fitted temperature (`radiobox_kev_temperature`) and the
+# port (`radiobox_kev_port`) live in group_vars/all.yml, shared with the
+# orchestrator env. The temperature is asserted by the role's health check and
+# by the orchestrator's probe; never passed to the server.
 radiobox_kev_bind_host: "0.0.0.0"
-radiobox_kev_port: 8009
 radiobox_kev_uv_bin: "/opt/homebrew/bin/uv"
 # Root-owned, under root-owned parents. Not /usr/local/radiobox, which
 # belongs to the login user.

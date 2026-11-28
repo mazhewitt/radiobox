@@ -2,6 +2,9 @@
 # `-e verify_invasive=true` (make verify-pi-full / verify-vm-full, deploy.sh's
 # verify paths) enables the restart probes; the verification role turns it into
 # RADIOBOX_VERIFY_INVASIVE for verify.sh. Default: read-only.
+# kev-ranker 7.1: Kev reachability, read-only, only for hosts on the Kev backend.
+- ansible.builtin.import_playbook: verify-kev.yml
+
 - name: Verify Radiobox deployment health
   hosts: "{{ target | default('laptop_vms') }}"
   gather_facts: true

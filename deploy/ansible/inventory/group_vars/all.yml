@@ -327,6 +327,21 @@ living_room_volume_cap: "50"
 # LLM tie-break); on for both the Pi and the dev VMs.
 radiobox_on_demand_ranking: "on"
 
+# kev-ranker (openspec/changes/kev-ranker, design D7): which model ranks the
+# on-demand candidates. `gemma` is the default; a group sets `kev` once its
+# orchestrator reaches the Studio's Kev port (laptop_vms today; pi.yml carries
+# the URL and flips when the gateway rule lands). The Kev values below are the
+# one source for both the Studio role (macstudio_kev_server binds the port and
+# health-checks the temperature) and the orchestrator env. The thresholds and
+# the temperature were cut together (2026-11-11 Studio measurement): change one
+# and the others need measuring again.
+radiobox_ranker_backend: "gemma"
+radiobox_kev_port: 8009
+radiobox_kev_temperature: 2.41
+radiobox_kev_play_at: "0.6"
+radiobox_kev_ask_at: "0.4"
+radiobox_kev_timeout_ms: 1000
+
 # Bridge packages needed on guest
 bbc_bridge_packages:
   - microsocks

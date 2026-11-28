@@ -55,9 +55,16 @@ groups:
             failure (fallback_no_opinion / fallback_low_confidence /
             llm_invalid) across >= 3 turns. The ranker is effectively dead and
             ambiguous queries are resolved with no opinion at all — resolver
-            merge-order index 0. Check Ollama on the Mac Studio and the
-            orchestrator's ollama_err field on the `on-demand ranked` lines.
+            merge-order index 0. The ranker is Kev or Gemma per host
+            (RADIOBOX_RANKER_BACKEND in orchestrator.env; the `ranker` field on
+            the `on-demand ranked` lines). Kev: check Kev on the Mac Studio.
+            Gemma: check Ollama on the Mac Studio and the ollama_err field.
           runbook: >-
+            Kev: on the Mac Studio, `launchctl print
+            system/co.radiobox.kev-server` and `curl :8009/v1/models` (the
+            served temperature must be 2.41); from the orchestrator host, curl
+            the RADIOBOX_KEV_URL. Gemma: check Ollama on the Mac Studio and the
+            ollama_err field on the `on-demand ranked` lines. Background:
             deploy/nas/loki-grafana/README.md section "On-demand ranking
             alert"; outage post-mortem in
             .scratch/search-improvements/01-verify-ranker-live-in-prod.md

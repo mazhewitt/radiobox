@@ -66,7 +66,11 @@ groups:
             with no on-demand traffic at all, which is exactly what the 24 h
             fallback-rate rule cannot do.
           runbook: >-
-            Check Ollama on the Mac Studio, then read the `reason` field on the
+            The probe calls the configured backend (RADIOBOX_RANKER_BACKEND in
+            orchestrator.env). Kev: check Kev on the Mac Studio, `launchctl
+            print system/co.radiobox.kev-server` and `curl :8009/v1/models`
+            (a temperature mismatch is named in the reason). Gemma: check
+            Ollama on the Mac Studio. Then read the `reason` field on the
             `ranker liveness probe DEGRADED` lines (unreachable vs malformed
             vs no-match) and `/health.ranker` on the orchestrator. Background:
             deploy/nas/loki-grafana/README.md section "Ranker liveness probe

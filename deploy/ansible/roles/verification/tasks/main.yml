@@ -1160,8 +1160,10 @@
 # The orchestrator probes the ranker in the
 # background and reports `ranker.status` (unknown until the first probe fires,
 # then ok|degraded). Verification is the detection point for a deploy that
-# leaves the ranker unreachable — wrong Ollama URL in the env file, model not
-# pulled — which /health itself deliberately keeps at HTTP 200.
+# leaves the ranker unreachable — wrong Ollama or Kev URL in the env file, model
+# not pulled, Kev down — which /health itself deliberately keeps at HTTP 200.
+# The probe calls the configured backend (RADIOBOX_RANKER_BACKEND, kev-ranker
+# 6.2), so this one assertion covers Kev and Gemma alike.
 #
 # The first probe fires at RADIOBOX_RANKER_PROBE_INITIAL_DELAY_SECS; a failing
 # probe is reported as `degraded` immediately, so waiting the initial delay plus
@@ -1185,7 +1187,15 @@
       On-demand ranker probe is {{ ranker_health.json.ranker.status }}:
       {{ ranker_health.json.ranker.reason | default('no reason reported') }}
       (last probe {{ ranker_health.json.ranker.last_probe_at | default('never') }}).
-      The orchestrator reaches Ollama at {{ ollama_base_url | default('(ollama_base_url unset)') }}
+      {% if radiobox_ranker_backend | default('gemma') == 'kev' %}
+      The ranker backend is Kev, at {{ radiobox_kev_url | default('(radiobox_kev_url unset)') }}
+      — on the Mac Studio check `launchctl print system/co.radiobox.kev-server`
+      and `curl :8009/v1/models` (served temperature must be
+      {{ radiobox_kev_temperature | default('2.41') }}); a temperature mismatch
+      is named in the reason above.
+      {% else %}
+      The ranker backend is Gemma; the orchestrator reaches Ollama at {{ ollama_base_url | default('(ollama_base_url unset)') }}
       — on the Pi this means the Mac Studio Ollama is unreachable or the model is
       not pulled; on the dev VM it means the laptop Ollama is down
       (`curl -s http://127.0.0.1:11434/api/version` from the target).
+      {% endif %}

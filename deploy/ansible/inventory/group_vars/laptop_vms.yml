@@ -36,6 +36,12 @@ ansible_become_method: sudo
 # RADIOBOX_VM_ASR_URL overrides it for a dev host that also runs prod ASR on
 # 8645 (the Mac Studio): there `make asr-server-dev` binds 0.0.0.0:8646.
 radiobox_asr_url: "{{ lookup('env', 'RADIOBOX_VM_ASR_URL') | default('http://192.168.158.1:8645', true) }}"
+
+# kev-ranker: the dev VM ranks with Kev on the Mac Studio, which the Fusion NAT
+# guest reaches directly on the LAN. RADIOBOX_VM_KEV_URL overrides it (e.g. a
+# Kev run elsewhere). Shared Kev values live in group_vars/all.yml.
+radiobox_ranker_backend: "kev"
+radiobox_kev_url: "{{ lookup('env', 'RADIOBOX_VM_KEV_URL') | default('http://192.168.1.117:' ~ radiobox_kev_port, true) }}"
 # `radiobox_asr_timeout_ms` is NOT set here — it is a single shared value in
 # group_vars/all.yml (3000 ms). The VM previously ran 1500 ms while the Pi ran
 # 3000 ms, so the dev VM was a strictly tighter deadline than prod and could

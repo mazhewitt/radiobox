@@ -243,12 +243,218 @@
         "type": "loki",
         "uid": "radiobox-loki"
       },
+      "description": "Kev's probability for its choice (ranker_p) on each Kev rank event (ranker=\"kev\"), stacked by band. The orchestrator plays at p >= 0.6 and asks at p >= 0.4 (RADIOBOX_KEV_PLAY_AT / ASK_AT); mass piling up just under a cut means the thresholds want re-measuring. Gemma rank events carry no ranker_p and do not appear. One value per series per interval: two Kev turns in the same interval show as one.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "fillOpacity": 60,
+            "lineWidth": 1,
+            "stacking": {
+              "mode": "normal"
+            }
+          },
+          "min": 0,
+          "max": 1,
+          "unit": "short"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "play"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "green",
+                  "mode": "fixed"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "ask"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "yellow",
+                  "mode": "fixed"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "refuse"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "red",
+                  "mode": "fixed"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 12
+      },
+      "options": {
+        "bucketCount": 20,
+        "bucketSize": 0.05,
+        "bucketOffset": 0,
+        "combine": false,
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "radiobox-loki"
+          },
+          "expr": "max_over_time({unit=\"radiobox-orchestrator.service\"} |= `on-demand ranked` |~ `ranker\\S*?\"kev\"` | regexp `ranker_p(?:\\x1b\\[[0-9;]*m)*=(?:\\x1b\\[[0-9;]*m)*(?P<ranker_p>[0-9]+(?:\\.[0-9]+)?)` | regexp `ranker_band\\S*?\"(?P<ranker_band>[a-z]+)\"` | unwrap ranker_p [$__interval]) by (ranker_band)",
+          "legendFormat": "{{ranker_band}}",
+          "queryType": "range",
+          "refId": "A"
+        }
+      ],
+      "title": "Kev ranker_p distribution (by band)",
+      "type": "histogram"
+    },
+    {
+      "datasource": {
+        "type": "loki",
+        "uid": "radiobox-loki"
+      },
+      "description": "Kev rank events (ranker=\"kev\") per ranker_band: play (p >= play-at, served), ask (between the cuts, confirmed first), refuse (below ask-at or Kev said none). A refuse share climbing on its own is the first sign Kev and the thresholds have drifted apart.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "bars",
+            "fillOpacity": 60,
+            "lineWidth": 1,
+            "stacking": {
+              "mode": "normal"
+            }
+          },
+          "unit": "short"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "play"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "green",
+                  "mode": "fixed"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "ask"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "yellow",
+                  "mode": "fixed"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "refuse"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "red",
+                  "mode": "fixed"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 12
+      },
+      "options": {
+        "legend": {
+          "calcs": [
+            "sum"
+          ],
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "radiobox-loki"
+          },
+          "expr": "sum by (ranker_band) (count_over_time({unit=\"radiobox-orchestrator.service\"} |= `on-demand ranked` |~ `ranker\\S*?\"kev\"` | regexp `ranker_band\\S*?\"(?P<ranker_band>[a-z]+)\"` [$__interval]))",
+          "legendFormat": "{{ranker_band}}",
+          "queryType": "range",
+          "refId": "A"
+        }
+      ],
+      "title": "Kev ranker_band count",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "loki",
+        "uid": "radiobox-loki"
+      },
       "description": "Raw ranking decisions: query, chosen title/index, and ollama_err on failures.",
       "gridPos": {
         "h": 10,
         "w": 24,
         "x": 0,
-        "y": 12
+        "y": 20
       },
       "options": {
         "dedupStrategy": "exact",
