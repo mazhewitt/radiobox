@@ -123,6 +123,10 @@ pub(crate) struct KevLog {
     /// Kev's answer; `None` when Kev could not be reached or its reply was
     /// malformed, so the event carries no `ranker_choice`/`_p`/`_band`.
     answer: Option<KevAnswer>,
+    /// What was wrong with a malformed reply. Logged as `ollama_err`, the
+    /// attribute the unreachable path already uses for its reason, so one
+    /// query finds both.
+    invalid_reason: Option<String>,
 }
 
 struct KevAnswer {
@@ -143,12 +147,16 @@ pub(crate) async fn rank(backend: &RankerBackend, query: &str, titles: &[&str]) 
             kev: None,
         },
         RankerBackend::Kev(kev) => {
-            let ranked = match KevRanker::new(&KevConfig {
+            let explained = match KevRanker::new(&KevConfig {
                 base_url: kev.url.clone(),
                 timeout: kev.timeout,
             }) {
-                Ok(ranker) => ranker.rank(query, titles).await,
+                Ok(ranker) => ranker.rank_explained(query, titles).await,
                 Err(err) => Err(err),
+            };
+            let (ranked, invalid_reason) = match explained {
+                Ok((ranked, reason)) => (Ok(ranked), reason),
+                Err(err) => (Err(err), None),
             };
             let answer = match &ranked {
                 Ok(RankResult::Picked {
@@ -172,7 +180,10 @@ pub(crate) async fn rank(backend: &RankerBackend, query: &str, titles: &[&str]) 
             RankerCall {
                 ranked,
                 bands: kev.bands,
-                kev: Some(KevLog { answer }),
+                kev: Some(KevLog {
+                    answer,
+                    invalid_reason,
+                }),
             }
         }
     }
@@ -240,6 +251,7 @@ impl KevLog {
         ollama_err: &Option<String>,
         query: &str,
     ) {
+        let ollama_err = &self.invalid_reason.clone().or_else(|| ollama_err.clone());
         match &self.answer {
             Some(a) => tracing::info!(
                 target: TARGET,

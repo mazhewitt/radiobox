@@ -150,7 +150,6 @@ fn tool_reply(name: &str) -> Value {
     })
 }
 
-// spec: content-resolution/a-responding-but-broken-ranker-is-distinguished-from-an-unreachable-one
 #[tokio::test]
 async fn health_reports_answered_wrong_ranker_distinctly_from_an_unreachable_one() {
     let unreachable = health_after_one_probe_tick("http://127.0.0.1:1").await;

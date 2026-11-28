@@ -73,7 +73,6 @@ async fn received_bodies(server: &MockServer, route: &str) -> Vec<Value> {
         .collect()
 }
 
-// spec: content-resolution/ambiguous-query-is-resolved-by-llm-ranking-over-the-merged-list
 #[tokio::test]
 async fn ambiguous_query_sends_only_plausible_titles_to_the_default_model_and_plays_the_llm_pick_logged_as_llm_ranked(
 ) {

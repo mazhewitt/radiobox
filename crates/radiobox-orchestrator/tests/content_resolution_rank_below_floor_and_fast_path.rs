@@ -165,7 +165,6 @@ fn assert_played_without_clarification(turn: &Turn) {
     );
 }
 
-// spec: content-resolution/non-empty-set-below-the-plausibility-floor-still-reaches-the-llm
 #[tokio::test]
 async fn below_floor_set_goes_whole_to_the_llm_logs_llm_ranked_below_min_plausible_and_plays_the_pick(
 ) {

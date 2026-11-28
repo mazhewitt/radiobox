@@ -805,7 +805,6 @@ async fn ranking_llm_returns_none_gives_404() {
 /// played**. A test that only checked for a 404 would still pass if the
 /// orchestrator started playback and then failed to build a response, so this
 /// counts calls to the resolver's `/play/chosen`.
-// spec: content-resolution/ollama-unreachable-with-a-plausible-candidate-asks-instead-of-playing
 #[tokio::test]
 async fn ranking_ollama_unreachable_plays_nothing_and_asks_instead() {
     let _guard = lock_env();
@@ -842,7 +841,6 @@ async fn ranking_ollama_unreachable_plays_nothing_and_asks_instead() {
 
 /// The same "nothing played" assertion for the *other* trigger: a sound-alike
 /// the LLM ranker picked — an `llm_ranked` turn, the ranker demonstrably alive.
-// spec: content-resolution/a-sound-alike-is-never-played-without-a-spoken-yes
 #[tokio::test]
 async fn ranking_phonetic_pick_plays_nothing_even_when_the_llm_chose_it() {
     let _guard = lock_env();
@@ -1135,7 +1133,6 @@ async fn ranking_episode_aware_titles_pick_correct_episode() {
 /// title is brand-only (token-overlap 0, below MIN_PLAUSIBLE) — the exact live
 /// failure mode — the set is sent to the LLM rather than refused, and the LLM's
 /// pick plays. This is what previously produced rank_path: low_confidence + ❌.
-// spec: content-resolution/the-ranker-s-pick-plays-at-any-score
 #[tokio::test]
 async fn ranking_below_floor_reaches_llm_and_plays() {
     let _guard = lock_env();
@@ -1426,11 +1423,7 @@ async fn run_ranked_turn(
 }
 
 // spec: log-aggregation/a-confirmation-on-a-healthy-ranker-does-not-disturb-the-ratio
-// spec: content-resolution/the-confirmation-trigger-is-logged-as-its-own-attribute-with-a-closed-value-set
-// spec: content-resolution/ollama-unreachable-with-a-plausible-candidate-asks-instead-of-playing
-// spec: content-resolution/a-sound-alike-is-never-played-without-a-spoken-yes
 // spec: content-resolution/deterministic-clear-match-is-selected-without-llm
-// spec: content-resolution/llm-returns-no-confident-match
 // spec: content-resolution/empty-candidate-list-is-refused-as-low-confidence
 #[tokio::test]
 async fn on_demand_rank_path_log_contract_is_unchanged() {

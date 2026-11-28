@@ -91,31 +91,46 @@ pub fn build_request(query: &str, candidate_titles: &[&str]) -> KevRequest {
 /// Map Kev's reply body onto a [`RankResult`] for the request it answers.
 ///
 /// `Invalid` for a body that does not parse, a choice that was not offered, or a
-/// missing (or non-numeric) probability for the choice.
+/// missing (or non-numeric) probability for the choice; [`check_reply`] says
+/// which.
 pub fn parse_reply(req: &KevRequest, body: &[u8]) -> RankResult {
-    let Ok(raw) = serde_json::from_slice::<Value>(body) else {
-        return RankResult::Invalid;
-    };
+    check_reply(req, body).unwrap_or(RankResult::Invalid)
+}
+
+/// [`parse_reply`], with a malformed reply as `Err(reason)`: what was wrong,
+/// for the rank event's failure reason. Never `Ok(Invalid)`.
+pub fn check_reply(req: &KevRequest, body: &[u8]) -> std::result::Result<RankResult, String> {
+    let invalid = |what: String| format!("Kev reply invalid: {what}");
+    let raw = serde_json::from_slice::<Value>(body)
+        .map_err(|err| invalid(format!("the body is not JSON ({err})")))?;
     let answer = &raw["answers"][QUESTION_ID];
-    let Some(choice) = answer["choice"].as_str() else {
-        return RankResult::Invalid;
-    };
+    let choice = answer["choice"]
+        .as_str()
+        .ok_or_else(|| invalid(format!("no answers.{QUESTION_ID}.choice")))?;
+    let in_options = choice == NONE_KEY || req.titles.iter().any(|t| t == choice);
+    if !in_options {
+        return Err(invalid(format!(
+            "the choice {choice} is not among the options"
+        )));
+    }
     // p is the chosen option's probability; `answer["confidence"]` is not p.
-    let Some(p) = answer["probabilities"][choice].as_f64() else {
-        return RankResult::Invalid;
-    };
+    let p = answer["probabilities"][choice]
+        .as_f64()
+        .ok_or_else(|| invalid(format!("no numeric probability for the choice {choice}")))?;
     let confidence = Some(p as f32);
     if choice == NONE_KEY {
-        return RankResult::NoMatch { confidence };
+        return Ok(RankResult::NoMatch { confidence });
     }
-    match req.titles.iter().position(|t| t == choice) {
-        Some(sent) => RankResult::Picked {
-            index: req.original_index[sent],
-            reason: None,
-            confidence,
-        },
-        None => RankResult::Invalid,
-    }
+    let sent = req
+        .titles
+        .iter()
+        .position(|t| t == choice)
+        .expect("checked above");
+    Ok(RankResult::Picked {
+        index: req.original_index[sent],
+        reason: None,
+        confidence,
+    })
 }
 
 /// A Kev ranking client. Holds one connection pool; cheap to clone.
@@ -143,14 +158,29 @@ impl KevRanker {
     /// for a malformed reply; `Err` only after every attempt failed on transport,
     /// timeout or a non-2xx status. An empty list is `NoMatch` with no request.
     pub async fn rank(&self, query: &str, candidate_titles: &[&str]) -> Result<RankResult> {
+        Ok(self.rank_explained(query, candidate_titles).await?.0)
+    }
+
+    /// [`Self::rank`], with the reason when the result is `Invalid`
+    /// ([`check_reply`]); `None` otherwise.
+    pub async fn rank_explained(
+        &self,
+        query: &str,
+        candidate_titles: &[&str],
+    ) -> Result<(RankResult, Option<String>)> {
         if candidate_titles.is_empty() {
-            return Ok(RankResult::NoMatch { confidence: None });
+            return Ok((RankResult::NoMatch { confidence: None }, None));
         }
         let req = build_request(query, candidate_titles);
         let mut last_err = None;
         for attempt in 1..=KEV_MAX_ATTEMPTS {
             match self.post(&req).await {
-                Ok(body) => return Ok(parse_reply(&req, &body)),
+                Ok(body) => {
+                    return Ok(match check_reply(&req, &body) {
+                        Ok(ranked) => (ranked, None),
+                        Err(reason) => (RankResult::Invalid, Some(reason)),
+                    })
+                }
                 Err(err) => {
                     last_err = Some(err);
                     if attempt < KEV_MAX_ATTEMPTS {

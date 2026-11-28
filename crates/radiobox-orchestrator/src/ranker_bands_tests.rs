@@ -30,6 +30,7 @@ fn classify(
 
 // ── task 4.1: the bands in classify_llm_outcome ──────────────────────────
 
+// spec: content-resolution/a-confident-ranker-pick-plays
 #[test]
 fn a_pick_at_play_at_plays() {
     assert_eq!(
@@ -42,6 +43,7 @@ fn a_pick_at_play_at_plays() {
     );
 }
 
+// spec: content-resolution/an-unsure-ranker-pick-asks-which-programme-was-meant
 #[test]
 fn a_mid_band_pick_plays_flagged_unsure() {
     for p in [0.59, 0.4] {
@@ -53,6 +55,7 @@ fn a_mid_band_pick_plays_flagged_unsure() {
     }
 }
 
+// spec: content-resolution/a-weak-ranker-pick-is-refused-without-asking
 #[test]
 fn a_weak_pick_refuses_as_llm_none() {
     assert_eq!(
@@ -61,6 +64,8 @@ fn a_weak_pick_refuses_as_llm_none() {
     );
 }
 
+// spec: content-resolution/the-ranker-finds-no-confident-match
+// spec: content-resolution/a-weak-none-is-still-a-refusal
 #[test]
 fn none_refuses_at_any_probability() {
     for p in [0.1, 0.9] {

@@ -50,6 +50,7 @@ fn below_floor() -> Value {
 /// resolver lists a below-floor candidate first and the plausible ones lowest
 /// score first; Kev is sent exactly the recorded request (plausible titles
 /// only, highest score first, `none` last), and its pick plays.
+// spec: content-resolution/ambiguous-query-is-resolved-by-the-ranker-over-the-merged-list
 #[tokio::test]
 async fn kev_ranks_only_the_plausible_titles_highest_score_first_and_its_pick_plays_as_llm_ranked()
 {
@@ -110,6 +111,10 @@ struct RefusalCase {
 
 /// Gemma twin: `content_resolution_low_confidence_not_found.rs::
 /// every_no_playable_ranking_refuses_as_unknown_entity_plays_nothing_and_logs_its_rank_path`.
+// spec: content-resolution/low-confidence-on-demand-match-is-treated-as-not-found
+// spec: content-resolution/the-ranker-s-probability-is-on-every-ranker-log-event
+// spec: content-resolution/the-ranker-finds-no-confident-match
+// spec: content-resolution/empty-candidate-list-is-refused-as-low-confidence
 #[tokio::test]
 async fn every_no_playable_kev_ranking_refuses_as_unknown_entity_plays_nothing_and_logs_its_rank_path(
 ) {
@@ -118,6 +123,13 @@ async fn every_no_playable_kev_ranking_refuses_as_unknown_entity_plays_nothing_a
     let mid = fixture(MID_BAND);
     let mut not_offered = mid["response"].clone();
     not_offered["answers"]["r"]["choice"] = json!("A Title Nobody Offered");
+    let mut weak_title = mid["response"].clone();
+    weak_title["answers"]["r"]["probabilities"]["More or Less: Behind the Stats"] = json!(0.35);
+    let mut no_probability = mid["response"].clone();
+    no_probability["answers"]["r"]["probabilities"]
+        .as_object_mut()
+        .expect("probabilities")
+        .remove("More or Less: Behind the Stats");
 
     let cases = [
         RefusalCase {
@@ -135,18 +147,32 @@ async fn every_no_playable_kev_ranking_refuses_as_unknown_entity_plays_nothing_a
             rank_path: r#"rank_path="llm_none""#,
         },
         RefusalCase {
+            label: "Kev chooses a title below the ask threshold",
+            candidates: resolver_body(&mid, &PLAUSIBLE),
+            reply: KevReply::Body(weak_title),
+            expect_kev_called: true,
+            rank_path: r#"rank_path="llm_none" below_min_plausible=false ranker="kev" ranker_choice=More or Less: Behind the Stats ranker_p=0.35 ranker_band="refuse""#,
+        },
+        RefusalCase {
             label: "Kev names an option that was not offered",
             candidates: resolver_body(&mid, &PLAUSIBLE),
             reply: KevReply::Body(not_offered),
             expect_kev_called: true,
-            rank_path: r#"rank_path="llm_invalid""#,
+            rank_path: r#"rank_path="llm_invalid" below_min_plausible=false ranker="kev" ollama_err=Some("Kev reply invalid: the choice A Title Nobody Offered is not among the options")"#,
+        },
+        RefusalCase {
+            label: "Kev's reply has no probability for its choice",
+            candidates: resolver_body(&mid, &PLAUSIBLE),
+            reply: KevReply::Body(no_probability),
+            expect_kev_called: true,
+            rank_path: r#"rank_path="llm_invalid" below_min_plausible=false ranker="kev" ollama_err=Some("Kev reply invalid: no numeric probability for the choice More or Less: Behind the Stats")"#,
         },
         RefusalCase {
             label: "Kev replies with something that is not JSON",
             candidates: resolver_body(&mid, &PLAUSIBLE),
             reply: KevReply::Raw("not json at all"),
             expect_kev_called: true,
-            rank_path: r#"rank_path="llm_invalid""#,
+            rank_path: r#"rank_path="llm_invalid" below_min_plausible=false ranker="kev" ollama_err=Some("Kev reply invalid: the body is not JSON"#,
         },
         // Populated, nothing above MIN_PLAUSIBLE: the score alone must not
         // refuse it; it goes to Kev, whose `none` is what refuses.
@@ -190,10 +216,128 @@ async fn every_no_playable_kev_ranking_refuses_as_unknown_entity_plays_nothing_a
     }
 }
 
+// ── Below the plausibility floor ──────────────────────────────────────────────
+
+/// Gemma twin: `content_resolution_rank_below_floor_and_fast_path.rs::
+/// below_floor_set_goes_whole_to_the_llm_logs_llm_ranked_below_min_plausible_and_plays_the_pick`.
+/// No candidate reaches `MIN_PLAUSIBLE`: the whole set still goes to Kev (the
+/// recorded request, every title then `none`), and a play-band pick plays.
+// spec: content-resolution/non-empty-set-below-the-plausibility-floor-still-reaches-the-llm
+#[tokio::test]
+async fn a_below_floor_set_goes_whole_to_kev_and_a_play_band_pick_plays_as_llm_ranked() {
+    let _guard = lock_env();
+    let row = fixture(PLAY_BAND);
+    let turn = turn_for(
+        Surface::Mcp,
+        row["query"].as_str().unwrap(),
+        resolver_body(&row, &IMPLAUSIBLE),
+        Some(KevReply::Body(row["response"].clone())),
+    )
+    .await;
+
+    assert_eq!(turn.gemma_calls, 0, "no Gemma call on the Kev backend");
+    assert_eq!(
+        turn.kev_requests,
+        vec![row["request_body"].as_str().unwrap().to_string()],
+        "the full set reaches Kev, not a refusal before it"
+    );
+    assert_eq!(turn.status, StatusCode::OK, "{}", turn.body);
+    assert_eq!(turn.played, vec![pid(0)], "Kev chose PM at p 0.855");
+    let line = rank_line(&turn.logs, "candidate selected");
+    for expected in [
+        r#"rank_path="llm_ranked""#,
+        "chosen_index=0",
+        "below_min_plausible=true",
+        r#"ranker_band="play""#,
+    ] {
+        assert!(line.contains(expected), "{expected}: {line}");
+    }
+}
+
+// ── Weak answers on a voice turn: refused, never asked ────────────────────────
+
+#[track_caller]
+fn assert_no_window_and_refused(turn: &Turn, no_window: bool) {
+    assert!(no_window, "a weak answer opened a window: {}", turn.body);
+    assert_ne!(
+        turn.body["result"]["kind"],
+        json!("pick_from"),
+        "{}",
+        turn.body
+    );
+    assert!(turn.played.is_empty(), "played {:?}", turn.played);
+    assert_eq!(
+        turn.body["error"]["kind"],
+        json!("unknown_entity"),
+        "{}",
+        turn.body
+    );
+    assert_eq!(turn.gemma_calls, 0);
+    assert_eq!(turn.kev_calls, 1);
+}
+
+/// A title below the ask threshold, on a turn that could ask: refused as
+/// `llm_none`, band `refuse`, no window, no `confirm_trigger`. No fixture row has
+/// a title below 0.4, so the mid-band reply's p is changed in code.
+// spec: content-resolution/the-ranker-finds-no-confident-match
+// spec: content-resolution/a-weak-ranker-pick-is-refused-without-asking
+#[tokio::test]
+async fn a_weak_kev_pick_on_a_voice_turn_is_refused_without_asking() {
+    let _guard = lock_env();
+    let row = fixture(MID_BAND);
+    let mut reply = row["response"].clone();
+    reply["answers"]["r"]["probabilities"]["More or Less: Behind the Stats"] = json!(0.35);
+    let turn = kev_turn(
+        Surface::Listen,
+        resolver_body(&row, &PLAUSIBLE),
+        KevReply::Body(reply),
+    )
+    .await;
+
+    let no_window = turn.state.conversation.live_follow_up().await.is_none();
+    assert_no_window_and_refused(&turn, no_window);
+    let line = rank_line(&turn.logs, "refused as unknown_entity");
+    assert!(
+        line.contains(r#"rank_path="llm_none""#) && line.contains(r#"ranker_band="refuse""#),
+        "{line}"
+    );
+    assert!(!line.contains("confirm_trigger"), "{line}");
+}
+
+/// `none` at a probability below the ask threshold is still a refusal, not a
+/// question. The `none` row's p is lowered in code.
+// spec: content-resolution/the-ranker-finds-no-confident-match
+// spec: content-resolution/a-weak-none-is-still-a-refusal
+#[tokio::test]
+async fn a_weak_kev_none_on_a_voice_turn_is_a_refusal() {
+    let _guard = lock_env();
+    let row = fixture(NONE_ROW);
+    let mut reply = row["response"].clone();
+    reply["answers"]["r"]["probabilities"]["none"] = json!(0.3);
+    let turn = kev_turn(
+        Surface::Listen,
+        resolver_body(&row, &PLAUSIBLE),
+        KevReply::Body(reply),
+    )
+    .await;
+
+    let no_window = turn.state.conversation.live_follow_up().await.is_none();
+    assert_no_window_and_refused(&turn, no_window);
+    let line = rank_line(&turn.logs, "refused as unknown_entity");
+    assert!(
+        line.contains(
+            r#"rank_path="llm_none" below_min_plausible=false ranker="kev" ranker_choice=none ranker_p=0.3 ranker_band="refuse""#
+        ),
+        "{line}"
+    );
+}
+
 // ── Kev unreachable ───────────────────────────────────────────────────────────
 
 /// Gemma twin: `content_resolution_ollama_unreachable.rs::
 /// ollama_unreachable_with_a_plausible_candidate_plays_nothing_and_logs_fallback_no_opinion_with_the_reason`.
+// spec: content-resolution/low-confidence-on-demand-match-is-treated-as-not-found
+// spec: content-resolution/an-unreachable-ranker-does-not-fall-back-to-a-deterministic-first-pick
 #[tokio::test]
 async fn kev_unreachable_with_a_plausible_candidate_plays_nothing_and_logs_fallback_no_opinion_with_the_reason(
 ) {
@@ -228,6 +372,8 @@ async fn kev_unreachable_with_a_plausible_candidate_plays_nothing_and_logs_fallb
 
 /// Gemma twin: `content_resolution_ollama_unreachable.rs::
 /// ollama_unreachable_with_nothing_plausible_refuses_as_unknown_entity_and_logs_fallback_low_confidence_with_the_reason`.
+// spec: content-resolution/low-confidence-on-demand-match-is-treated-as-not-found
+// spec: content-resolution/an-unreachable-ranker-with-nothing-plausible-is-refused
 #[tokio::test]
 async fn kev_unreachable_with_nothing_plausible_refuses_as_unknown_entity_and_logs_fallback_low_confidence_with_the_reason(
 ) {
@@ -259,6 +405,8 @@ async fn kev_unreachable_with_nothing_plausible_refuses_as_unknown_entity_and_lo
 /// ollama_unreachable_on_a_voice_turn_plays_nothing_and_asks_pick_from_over_the_plausible_candidates_highest_score_first`.
 /// The resolver lists the candidates lowest score first, so the offered order
 /// can only come from the scores.
+// spec: content-resolution/an-unreachable-ranker-does-not-fall-back-to-a-deterministic-first-pick
+// spec: content-resolution/an-unreachable-ranker-with-a-plausible-candidate-asks-instead-of-playing
 #[tokio::test]
 async fn kev_unreachable_on_a_voice_turn_plays_nothing_and_asks_pick_from_over_the_plausible_candidates_highest_score_first(
 ) {
@@ -317,6 +465,12 @@ async fn kev_unreachable_on_a_voice_turn_plays_nothing_and_asks_pick_from_over_t
 /// in full on the Kev backend: the two that never reach the ranker, the
 /// phonetic confirm on a ranked pick, `llm_invalid`, and both fallbacks.
 /// Message, field names, order and values in one contiguous substring.
+// spec: content-resolution/the-ranker-s-probability-is-on-every-ranker-log-event
+// spec: content-resolution/deterministic-clear-match-is-selected-without-llm
+// spec: content-resolution/empty-candidate-list-is-refused-as-low-confidence
+// spec: content-resolution/the-confirmation-trigger-is-logged-as-its-own-attribute-with-a-closed-value-set
+// spec: content-resolution/a-sound-alike-is-never-played-without-a-spoken-yes
+// spec: content-resolution/the-fast-path-never-opens-a-window
 #[tokio::test]
 async fn kev_on_demand_rank_path_log_contract() {
     let _guard = lock_env();
@@ -422,7 +576,7 @@ async fn kev_on_demand_rank_path_log_contract() {
     );
     assert_logged_once(
         &logs,
-        r#"on-demand ranked: refused as unknown_entity rank_path="llm_invalid" below_min_plausible=false ranker="kev" ollama_err=None query=kev contract llm invalid"#,
+        r#"on-demand ranked: refused as unknown_entity rank_path="llm_invalid" below_min_plausible=false ranker="kev" ollama_err=Some("Kev reply invalid: the choice A Title Nobody Offered is not among the options") query=kev contract llm invalid"#,
     );
     // The transport error is not reproducible verbatim: pinned up to it.
     assert_logged_once(

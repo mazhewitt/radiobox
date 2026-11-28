@@ -13,21 +13,27 @@ mod kev_common;
 mod mcp_contract_common;
 
 use std::sync::atomic::Ordering;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use axum::http::StatusCode;
+use axum::routing::post;
+use axum::{Json, Router};
 use serde_json::{json, Value};
 
 use kev_common::*;
 use mcp_contract_common::{lock_env, multipart_listen_with_source, spawn_server, EnvGuard};
 use radiobox_orchestrator::conversation::{Candidate, Clarification, ClarificationKind};
 use radiobox_orchestrator::http::router;
+use radiobox_orchestrator::resolve::contracts::ContractExt;
 use radiobox_orchestrator::server::ServerState;
 
 // ── 5.3: the ask band and an unreachable Kev, per surface ─────────────────────
 
 /// A mid-band pick on a `/listen` turn asks: a `PickFrom` window opens, the
 /// prompt names Kev's choice first, and nothing plays.
+// spec: content-resolution/low-confidence-on-demand-match-is-treated-as-not-found
+// spec: content-resolution/an-unsure-ranker-pick-asks-which-programme-was-meant
 #[tokio::test]
 async fn a_mid_band_pick_on_a_voice_turn_asks_naming_kevs_choice_first() {
     let _guard = lock_env();
@@ -72,9 +78,11 @@ async fn a_mid_band_pick_on_a_voice_turn_asks_naming_kevs_choice_first() {
     );
     let line = rank_line(&turn.logs, "llm_ranked");
     assert!(line.contains("confirm_trigger=\"unsure\""), "{line}");
+    assert!(line.contains("ranker_band=\"ask\""), "{line}");
 }
 
 /// The same reply on `/say` cannot open a window: refused, nothing plays.
+// spec: content-resolution/an-unsure-ranker-pick-is-refused-where-no-window-can-open
 #[tokio::test]
 async fn a_mid_band_pick_on_say_is_refused() {
     let _guard = lock_env();
@@ -88,9 +96,12 @@ async fn a_mid_band_pick_on_say_is_refused() {
     assert_no_gemma(&turn);
     assert_eq!(turn.kev_calls, 1);
     assert_refused(&turn);
+    assert!(turn.state.conversation.live_follow_up().await.is_none());
 }
 
 /// …nor on the MCP tool surface.
+// spec: content-resolution/low-confidence-on-demand-match-is-treated-as-not-found
+// spec: content-resolution/an-unsure-ranker-pick-is-refused-where-no-window-can-open
 #[tokio::test]
 async fn a_mid_band_pick_on_the_mcp_surface_is_refused() {
     let _guard = lock_env();
@@ -105,9 +116,144 @@ async fn a_mid_band_pick_on_the_mcp_surface_is_refused() {
     assert_eq!(turn.kev_calls, 1);
     assert_eq!(turn.status, StatusCode::NOT_FOUND);
     assert_refused(&turn);
+    assert!(turn.state.conversation.live_follow_up().await.is_none());
+    // The selection happened and keeps its `rank_path`; the trigger says why
+    // it was not played.
+    let line = rank_line(&turn.logs, "candidate selected");
+    assert!(
+        line.contains(r#"rank_path="llm_ranked""#)
+            && line.contains(r#"confirm_trigger="unsure" ranker="kev""#),
+        "{line}"
+    );
+    assert!(
+        !turn.logs.contains("refused as unknown_entity"),
+        "{}",
+        turn.logs
+    );
+}
+
+/// …nor on WhatsApp: the turn reacts ❌, plays nothing and opens no window.
+// spec: content-resolution/an-unsure-ranker-pick-is-refused-where-no-window-can-open
+#[tokio::test]
+async fn a_mid_band_pick_on_whatsapp_is_refused() {
+    let _guard = lock_env();
+    let row = fixture(MID_BAND);
+    let resolver = spawn_resolver(resolver_body(&row, &PLAUSIBLE)).await;
+    let (ollama, gemma_calls) = spawn_ollama(no_other_chat).await;
+    let mut env = EnvGuard::default();
+    env.set("OLLAMA_BASE_URL", &ollama.base_url);
+    let (kev_url, kev_calls, _kev_server) =
+        spawn_kev(KevReply::Body(row["response"].clone())).await;
+    let reacts = Arc::new(Mutex::new(Vec::<Value>::new()));
+    let sink = reacts.clone();
+    let bridge = spawn_server(
+        Router::new()
+            .route(
+                "/api/react",
+                post(move |Json(body): Json<Value>| {
+                    let sink = sink.clone();
+                    async move {
+                        sink.lock().unwrap().push(body);
+                        Json(json!({ "success": true, "message": "ok" }))
+                    }
+                }),
+            )
+            .route(
+                "/api/send",
+                post(|| async { Json(json!({ "success": true, "message": "ok" })) }),
+            ),
+    )
+    .await;
+
+    let mut cfg = base_config(&resolver, &ollama, "play the news").await;
+    cfg.subsystems.ranker = kev_config(&kev_url);
+    cfg.whatsapp_bridge_url = bridge.base_url.clone();
+    cfg.control_group_jid = "allowed@g.us".to_string();
+    let state = ServerState::new(cfg).expect("server state");
+    let orchestrator = spawn_server(router(state.clone())).await;
+    let ack = reqwest::Client::new()
+        .post(format!("{}/whatsapp/inbound", orchestrator.base_url))
+        .json(&json!({
+            "chat_jid": "allowed@g.us",
+            "sender_jid": "alice@s.whatsapp.net",
+            "message_id": "KEVASK1",
+            "text": "play the news",
+            "timestamp": "2026-11-28T09:00:00Z",
+        }))
+        .send()
+        .await
+        .expect("inbound request");
+    assert_eq!(ack.status(), StatusCode::OK);
+    // The fan-out is detached from the ack: wait for the reaction.
+    for _ in 0..200 {
+        if !reacts.lock().unwrap().is_empty() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+
+    let seen = reacts.lock().unwrap().clone();
+    assert_eq!(seen.len(), 1, "{seen:?}");
+    assert_eq!(seen[0]["message_id"], json!("KEVASK1"));
+    assert_eq!(seen[0]["emoji"], json!("\u{274c}"), "{seen:?}");
+    assert_eq!(kev_calls.load(Ordering::SeqCst), 1);
+    assert_eq!(gemma_calls.load(Ordering::SeqCst), 0);
+    assert!(played(&resolver).await.is_empty());
+    assert!(state.conversation.live_follow_up().await.is_none());
+}
+
+/// A sound-alike that Kev picks in the play band is still asked about on a
+/// voice turn: a `PickFrom` window opens and nothing plays.
+// spec: content-resolution/low-confidence-on-demand-match-is-treated-as-not-found
+// spec: content-resolution/a-sound-alike-is-never-played-without-a-spoken-yes
+#[tokio::test]
+async fn a_phonetic_play_band_pick_on_a_voice_turn_asks_instead_of_playing() {
+    let _guard = lock_env();
+    let row = fixture(PLAY_BAND);
+    let body = resolver_body(&row, &PLAUSIBLE);
+    let mut list = body["candidates"].as_array().cloned().expect("candidates");
+    list[0] = list[0].clone().with_field("phonetic", json!(true));
+    let body = body.with_field("candidates", json!(list));
+    let turn = kev_turn(
+        Surface::Listen,
+        body,
+        KevReply::Body(row["response"].clone()),
+    )
+    .await;
+
+    assert_no_gemma(&turn);
+    assert_eq!(turn.kev_calls, 1);
+    assert!(turn.played.is_empty(), "played {:?}", turn.played);
+    assert_eq!(turn.status, StatusCode::OK, "{}", turn.body);
+    assert_eq!(
+        turn.body["result"]["kind"],
+        json!("pick_from"),
+        "{}",
+        turn.body
+    );
+    let (window, _deadline) = turn
+        .state
+        .conversation
+        .live_follow_up()
+        .await
+        .expect("a sound-alike opens a follow-up window");
+    assert_eq!(window.kind, ClarificationKind::PickFrom);
+    assert_eq!(
+        window.candidates[0].id,
+        pid(0),
+        "Kev's pick is offered first"
+    );
+    let line = rank_line(&turn.logs, "candidate selected");
+    assert!(
+        line.contains(r#"rank_path="llm_ranked""#)
+            && line.contains(r#"confirm_trigger="phonetic""#)
+            && line.contains(r#"ranker_band="play""#),
+        "{line}"
+    );
 }
 
 /// A play-band pick plays on every surface, including the MCP one.
+// spec: content-resolution/a-confident-ranker-pick-plays
 #[tokio::test]
 async fn a_play_band_pick_plays_on_the_mcp_surface() {
     let _guard = lock_env();
@@ -129,6 +275,7 @@ async fn a_play_band_pick_plays_on_the_mcp_surface() {
 
 /// Kev unreachable with a plausible candidate: no opinion, so a voice turn
 /// asks, highest score first. No Gemma call stands in for Kev.
+// spec: content-resolution/an-unreachable-ranker-with-a-plausible-candidate-asks-instead-of-playing
 #[tokio::test]
 async fn kev_unreachable_with_a_plausible_candidate_asks_on_a_voice_turn() {
     let _guard = lock_env();
@@ -250,6 +397,9 @@ fn assert_closed_value_sets(logs: &str) {
 /// A Kev answer, on every band, puts `ranker`, `ranker_choice`, `ranker_p` and
 /// `ranker_band` on the rank event, selected or refused; `rank_path` stays in
 /// the shipped set.
+// spec: content-resolution/the-ranker-s-probability-is-on-every-ranker-log-event
+// spec: content-resolution/the-confirmation-trigger-is-logged-as-its-own-attribute-with-a-closed-value-set
+// spec: content-resolution/a-confident-ranker-pick-plays
 #[tokio::test]
 async fn kev_answers_put_the_choice_probability_and_band_on_both_rank_events() {
     let _guard = lock_env();
@@ -332,6 +482,7 @@ async fn kev_answers_put_the_choice_probability_and_band_on_both_rank_events() {
 
 /// Kev unreachable or malformed: the rank event names the ranker and carries
 /// the failure reason, and none of the three answer attributes.
+// spec: content-resolution/the-ranker-s-probability-is-on-every-ranker-log-event
 #[tokio::test]
 async fn kev_failures_carry_no_answer_attributes() {
     let _guard = lock_env();
@@ -354,12 +505,10 @@ async fn kev_failures_carry_no_answer_attributes() {
         for absent in ["ranker_choice", "ranker_p", "ranker_band"] {
             assert!(!line.contains(absent), "{absent} on a failure: {line}");
         }
-        if rank_path != "llm_invalid" {
-            assert!(
-                line.contains("ollama_err=Some("),
-                "failure reason missing: {line}"
-            );
-        }
+        assert!(
+            line.contains("ollama_err=Some("),
+            "failure reason missing: {line}"
+        );
         assert_closed_value_sets(&turn.logs);
     }
 }
@@ -475,6 +624,7 @@ async fn answer_turn(
 /// unsure of it (the mid-band reply), which on a follow-up turn would refuse.
 /// The answered candidate is in the re-fetched shortlist by `programme_id`, so
 /// it plays and Kev is never asked (design "Decided 2026-11-24" item 2).
+// spec: content-resolution/an-answer-to-the-question-plays-the-chosen-candidate-without-asking-the-ranker-again
 #[tokio::test]
 async fn an_answer_in_the_re_fetched_shortlist_plays_without_asking_kev() {
     let _guard = lock_env();
@@ -502,6 +652,7 @@ async fn an_answer_in_the_re_fetched_shortlist_plays_without_asking_kev() {
 /// Decided for task 5.7: when the answered id is NOT in the re-fetched
 /// shortlist, the turn ranks as an ordinary follow-up turn. Here Kev is unsure,
 /// and a follow-up turn cannot open a second window, so it refuses.
+// spec: content-resolution/an-unsure-ranker-pick-is-refused-where-no-window-can-open
 #[tokio::test]
 async fn an_answer_missing_from_the_re_fetched_shortlist_is_ranked_and_cannot_ask() {
     let _guard = lock_env();

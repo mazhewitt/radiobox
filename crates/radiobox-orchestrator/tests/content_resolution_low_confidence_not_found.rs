@@ -166,7 +166,6 @@ struct RefusalCase {
     rank_path: &'static str,
 }
 
-// spec: content-resolution/low-confidence-on-demand-match-is-treated-as-not-found
 #[tokio::test]
 async fn every_no_playable_ranking_refuses_as_unknown_entity_plays_nothing_and_logs_its_rank_path(
 ) {

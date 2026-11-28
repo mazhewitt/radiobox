@@ -50,7 +50,6 @@ fn llm_pick_is_played_as_llm_ranked() {
     assert!(!unsure);
 }
 
-// spec: content-resolution/llm-returns-no-confident-match
 #[test]
 fn llm_decline_refuses_as_llm_none() {
     let (outcome, path, no_opinion, unsure) = classify_llm_outcome(
@@ -64,7 +63,6 @@ fn llm_decline_refuses_as_llm_none() {
     assert!(!unsure);
 }
 
-// spec: content-resolution/llm-returns-no-confident-match
 #[test]
 fn llm_malformed_refuses_as_llm_invalid() {
     let (outcome, path, no_opinion, unsure) =
@@ -232,7 +230,7 @@ const RANK_PATHS: [&str; 7] = [
     "fallback_low_confidence",
 ];
 
-// spec: content-resolution/ollama-unreachable-with-a-plausible-candidate-asks-instead-of-playing
+// spec: content-resolution/an-unreachable-ranker-with-a-plausible-candidate-asks-instead-of-playing
 #[test]
 fn ollama_unreachable_with_a_plausible_candidate_is_ambiguous_no_opinion() {
     // Trigger 1. Nothing formed a judgement, so `subset[0]` is a guess, not an
@@ -262,7 +260,6 @@ fn ollama_unreachable_with_a_plausible_candidate_is_ambiguous_no_opinion() {
     assert_eq!(verdict.into_pick(), Some(a));
 }
 
-// spec: content-resolution/a-sound-alike-is-never-played-without-a-spoken-yes
 #[test]
 fn a_phonetic_pick_is_ambiguous_even_when_the_llm_chose_it() {
     // Trigger 2, and the case the whole `confirm_trigger`-is-not-a-`rank_path`
@@ -295,6 +292,7 @@ fn a_phonetic_pick_is_ambiguous_even_when_the_llm_chose_it() {
     assert_eq!(verdict.into_pick(), Some(b));
 }
 
+// spec: content-resolution/a-sound-alike-is-never-played-without-a-spoken-yes
 #[test]
 fn a_phonetic_pick_on_the_fallback_path_reports_the_stronger_no_opinion_trigger() {
     // Both triggers apply: Ollama was unreachable AND `subset[0]` is phonetic.
@@ -315,7 +313,6 @@ fn a_phonetic_pick_on_the_fallback_path_reports_the_stronger_no_opinion_trigger(
     assert_eq!(trigger, Some(ConfirmTrigger::NoOpinion));
 }
 
-// spec: content-resolution/the-ranker-s-pick-plays-at-any-score
 #[test]
 fn a_non_phonetic_llm_pick_stays_confident_with_no_trigger() {
     // Regression for D1: the ranker's pick plays at any score, unconfirmed,
@@ -460,7 +457,7 @@ fn real_offered_shortlist(candidates: &[Candidate]) -> Vec<Candidate> {
     offered_shortlist(&pick, &alternatives)
 }
 
-// spec: content-resolution/ollama-unreachable-with-a-plausible-candidate-asks-instead-of-playing
+// spec: content-resolution/an-unreachable-ranker-with-a-plausible-candidate-asks-instead-of-playing
 #[test]
 fn the_offered_shortlist_is_score_descending_and_leads_with_the_pick() {
     // The resolver's list is deliberately NOT in score order here, so a test
@@ -679,6 +676,7 @@ fn every_classified_kev_outcome_maps_to_its_play_or_refuse() {
     }
 }
 
+// spec: content-resolution/a-sound-alike-is-never-played-without-a-spoken-yes
 #[test]
 fn a_phonetic_kev_play_band_pick_is_still_ambiguous() {
     // `a_phonetic_pick_is_ambiguous_even_when_the_llm_chose_it` with a Kev

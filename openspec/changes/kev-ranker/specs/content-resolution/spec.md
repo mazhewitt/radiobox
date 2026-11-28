@@ -24,7 +24,7 @@ The resolver SHALL distinguish between retriable and terminal failures and SHALL
 - **THEN** the orchestrator surfaces the result as HTTP 404 with `error.kind: "unknown_entity"`
 - **AND** does NOT play any candidate as a "best guess"
 - **AND** the deterministic token-overlap score alone SHALL NOT cause this outcome for a non-empty candidate set: a populated set in which nothing clears `MIN_PLAUSIBLE` is sent to the ranker, not refused outright
-- **AND** the rank decision appears in orchestrator logs as one of `rank_path: "low_confidence"` (empty list), `"llm_none"` (the ranker chose `none`, or chose a title below the ask threshold), `"llm_invalid"` (malformed reply or an option that was not offered), `"fallback_low_confidence"` (ranker unreachable with nothing plausible), or `"fallback_no_opinion"` (ranker unreachable with something plausible — the rename of `"fallback_deterministic"`, which SHALL NOT appear)
+- **AND** the rank decision appears in orchestrator logs as one of `rank_path: "low_confidence"` (empty list), `"llm_none"` (the ranker chose `none`, or chose a title below the ask threshold), `"llm_invalid"` (malformed reply or an option that was not offered), `"fallback_low_confidence"` (ranker unreachable with nothing plausible), `"fallback_no_opinion"` (ranker unreachable with something plausible — the rename of `"fallback_deterministic"`, which SHALL NOT appear), or `"llm_ranked"` with `confirm_trigger: "unsure"` (a ranker pick in the ask band, refused because the turn cannot open a follow-up window)
 - **AND** an offered confirmation is not a refusal: the turn that offers it answers HTTP 200 with the follow-up window open, and its rank line keeps the `rank_path` of the path that selected the candidate — so a phonetic or an unsure confirmation on a ranker pick still reads `rank_path: "llm_ranked"` — and is distinguished by its `confirm_trigger` attribute, because the ranker's health is not what is in question on that turn. When the window closes unanswered nothing is played and no further response or rank line is produced; a reply arriving after expiry is handled as an ordinary utterance, because the window is gone; HTTP 200 with `follow_up: "expired"` is returned only when the window expires while a reply to it is being resolved
 
 #### Scenario: All tiers exhausted
@@ -237,7 +237,7 @@ An unanswered clarification SHALL play nothing. Treating silence as tacit assent
 - **WHEN** the candidate the orchestrator would play carries `phonetic: true`
 - **THEN** the orchestrator SHALL open a `PickFrom` clarification rather than proceed to playback
 - **AND** this SHALL hold whichever path selected it, including a ranker pick at or above the play threshold
-- **AND** logs `confirm_trigger: "phonetic"` alongside the `rank_path` the selecting path produced, which for a ranker pick remains `"llm_ranked"`
+- **AND** logs `confirm_trigger: "phonetic"` alongside the `rank_path` the selecting path produced, which for a ranker pick remains `"llm_ranked"`; on the unreachable-ranker path the trigger precedence applies and the event logs `confirm_trigger: "no_opinion"` instead
 
 #### Scenario: The confirmation is closed and candidate-backed
 
