@@ -1,6 +1,6 @@
 # Only a bare "next" or "skip" is recognised without the LLM; "next track" goes to the Spotify play skill
 
-Status: ready-for-agent (re-queued 2026-11-30: the one attempt was complete and lost to a formatting slip, see Comments)
+Status: ready-for-human (escalated 2026-11-30, scratch-loop: two attempts failed) — was: ready-for-agent (re-queued 2026-11-30: the one attempt was complete and lost to a formatting slip, see Comments)
 Priority: medium (do `01` first; this one makes skips faster and stops four known misroutes)
 Reported: 2026-11-29
 Reporter: mazda ("issues with … skipping tracks"); evidence pull and write-up by claude
@@ -99,3 +99,7 @@ track" row: a skip sentence in the recogniser prompt did **not** improve skip re
 (16 of 18 with and without) and made the recogniser write "hey jarvis, skip this song." on
 7 media clips. So "leave it to the recogniser" will not fix "get track"; that stays a
 follow-up, not part of this unit.
+
+### 2026-11-30 (scratch-loop escalation)
+
+Two attempts failed. Implementer returned blocked: rustfmt run on playback_control/mod.rs also formats every child module, so the rule to rustfmt only the touched files still reformats unrelated files whenever a touched file is a module root. Restoring those files was denied. A human needs to restore them. (The loop has since reverted the working tree with `jj restore`; the tree is clean, so the item needs redoing with a formatting approach that does not touch child modules.)
