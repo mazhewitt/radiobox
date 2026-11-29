@@ -116,7 +116,7 @@ impl SpotifyClient {
             uri: ep.uri,
             name: ep.name,
             kind: ContextKind::Episode,
-            album_uri: None,
+            fallback_context_uri: Some(format!("spotify:show:{show_id}")),
         }))
     }
 }
@@ -404,7 +404,7 @@ mod tests {
             uri: "spotify:show:HARDFORK".into(),
             name: "Hard Fork".into(),
             kind: ContextKind::Show,
-            album_uri: None,
+            fallback_context_uri: None,
         };
         let result =
             crate::skills::spotify::episodes::expand_show_to_latest_episode(&client, show_pick)
@@ -412,6 +412,11 @@ mod tests {
         assert_eq!(result.uri, "spotify:episode:LATEST");
         assert_eq!(result.name, "Latest Ep");
         assert_eq!(result.kind, ContextKind::Episode);
+        assert_eq!(
+            result.fallback_context_uri.as_deref(),
+            Some("spotify:show:HARDFORK"),
+            "the latest episode carries its show for the refused-play retry"
+        );
     }
 
     /// Task 4.3a: episodes lookup 5xx → helper returns the original Show pick
@@ -430,7 +435,7 @@ mod tests {
             uri: "spotify:show:HARDFORK".into(),
             name: "Hard Fork".into(),
             kind: ContextKind::Show,
-            album_uri: None,
+            fallback_context_uri: None,
         };
         let result =
             crate::skills::spotify::episodes::expand_show_to_latest_episode(&client, show_pick)
@@ -454,7 +459,7 @@ mod tests {
             uri: "spotify:show:HARDFORK".into(),
             name: "Hard Fork".into(),
             kind: ContextKind::Show,
-            album_uri: None,
+            fallback_context_uri: None,
         };
         let result =
             crate::skills::spotify::episodes::expand_show_to_latest_episode(&client, show_pick)
@@ -475,7 +480,7 @@ mod tests {
             uri: "spotify:album:SOMEALBUM".into(),
             name: "Some Album".into(),
             kind: ContextKind::Album,
-            album_uri: None,
+            fallback_context_uri: None,
         };
         let result =
             crate::skills::spotify::episodes::expand_show_to_latest_episode(&client, album_pick)
@@ -501,7 +506,7 @@ mod tests {
             uri: "spotify:show:HARDFORK".into(),
             name: "Hard Fork".into(),
             kind: ContextKind::Show,
-            album_uri: None,
+            fallback_context_uri: None,
         }
     }
 
@@ -546,6 +551,11 @@ mod tests {
         .expect("should resolve");
         assert_eq!(got.uri, "spotify:episode:E3");
         assert_eq!(got.kind, ContextKind::Episode);
+        assert_eq!(
+            got.fallback_context_uri.as_deref(),
+            Some("spotify:show:HARDFORK"),
+            "a selected episode carries its show for the refused-play retry"
+        );
     }
 
     /// "older" is radio wording, not part of Spotify's selector

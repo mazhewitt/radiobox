@@ -1,6 +1,6 @@
 # A Spotify podcast finds its latest episode, Spotify refuses the play, and nothing starts
 
-Status: ready-for-agent (the code and tests; one live check on the Pi is owed afterwards, as it was for tracks)
+Status: code landed 2026-11-29, Pi live check (task 1.3) and spec archive outstanding — was: ready-for-agent (the code and tests; one live check on the Pi is owed afterwards, as it was for tracks)
 Priority: medium (every podcast request in November failed: 3 turns, all Hard Fork)
 Reported: 2026-11-29
 Reporter: claude (from the 2026-11-29 Spotify evidence pull for mazda)
@@ -54,3 +54,13 @@ Spec: a scenario in `spotify-playback` next to the track fallback one.
 `event=playing`, and the latest episode is heard. Stop it afterwards.
 
 ## Comments
+
+### 2026-11-29 (scratch-loop, opus-implementer + adversarial-critic)
+
+Landed. A refused episode play (403 Restriction violated) is retried once as `{context_uri: <show>, offset: {uri: <episode>}}`, judged against the show. `SearchResult.album_uri` renamed `fallback_context_uri`; episodes resolved from a show carry the show URI (latest-episode and selector paths). `play_with_album_fallback` renamed `play_with_context_fallback`.
+
+Tests: `spotify::playback::episode_fallback_tests` (retry plays; retry refused gives one Rejected error after 2 requests; no show means no retry; non-restriction 403 not retried) plus show-carry assertions in `spotify::episodes`. Mutation: 5 mutations, all red. Gate: make test-local EXIT=0.
+
+Critic findings from the previous attempt both fixed: the formatting-only sweep (259 files) was restored, leaving 14 files in scope; the spec delta now carries a MODIFIED copy of the "Voice-initiated Spotify track, album, artist, and playlist playback" requirement with the `uris` sentence made consistent.
+
+Deferred: archive the change (tests carry `spec-pending` comments: turn into `// spec:` tags, `spec_trace.py apply`, `scan --gate`, diff openspec/specs/); Pi live check (task 1.3), human step. Nothing deployed.

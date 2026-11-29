@@ -80,7 +80,7 @@ fn non_first_exact_artist_match_wins_as_plain_pick() {
             uri: "spotify:artist:LOVECAT".to_string(),
             name: "Love Cat".to_string(),
             kind: ContextKind::Artist,
-            album_uri: None,
+            fallback_context_uri: None,
         })
     );
 }
@@ -177,7 +177,7 @@ fn search_attempt_log_carries_the_pick_and_top_artist() {
             uri: "spotify:album:LITERAL".to_string(),
             name: "Love Cat Songs".to_string(),
             kind: ContextKind::Album,
-            album_uri: None,
+            fallback_context_uri: None,
         }),
         Some("Lovecats"),
     );
@@ -199,7 +199,7 @@ fn search_attempt_log_flags_a_phonetic_artist_pick() {
             uri: "spotify:artist:LUVCAT".to_string(),
             name: "Luvcat".to_string(),
             kind: ContextKind::Artist,
-            album_uri: None,
+            fallback_context_uri: None,
         }),
         Some("Lovecats"),
     );

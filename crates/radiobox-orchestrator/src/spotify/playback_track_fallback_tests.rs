@@ -15,9 +15,9 @@ use super::super::{ContextKind, DeviceInfo, SpotifyClient, SpotifyError};
 
 const TRACK: &str = "spotify:track:3jJm28Q9MEhnRbxk2LdfkK";
 const ALBUM: &str = "spotify:album:BLACKSEA";
-const RESTRICTED: &str = r#"{"error":{"status":403,"message":"Player command failed: Restriction violated","reason":"UNKNOWN"}}"#;
+pub(super) const RESTRICTED: &str = r#"{"error":{"status":403,"message":"Player command failed: Restriction violated","reason":"UNKNOWN"}}"#;
 
-fn device() -> DeviceInfo {
+pub(super) fn device() -> DeviceInfo {
     DeviceInfo {
         id: "kitchen-id".to_string(),
         is_active: false,
@@ -25,7 +25,7 @@ fn device() -> DeviceInfo {
 }
 
 /// A client whose transfer is accepted; play mocks are mounted by the test.
-async fn client_with_transfer(
+pub(super) async fn client_with_transfer(
     dir: &TempDir,
     confirm: Duration,
 ) -> (SpotifyClient, MockServer, MockServer) {
@@ -74,7 +74,7 @@ async fn mount_album_retry(api: &MockServer, status: u16, body: &str, expect: u6
         .await;
 }
 
-async fn play_requests(api: &MockServer) -> usize {
+pub(super) async fn play_requests(api: &MockServer) -> usize {
     api.received_requests()
         .await
         .unwrap()
@@ -95,7 +95,7 @@ async fn refused_track_play_is_retried_at_once_as_album_with_track_offset() {
 
     let started = Instant::now();
     client
-        .play_with_album_fallback(TRACK, &ContextKind::Track, &device(), Some(ALBUM))
+        .play_with_context_fallback(TRACK, &ContextKind::Track, &device(), Some(ALBUM))
         .await
         .expect("the album retry was accepted");
     let elapsed = started.elapsed();
@@ -125,7 +125,7 @@ async fn refused_track_play_whose_album_retry_is_refused_and_never_starts_is_rej
     mount_album_retry(&api, 403, RESTRICTED, 1).await;
 
     let err = client
-        .play_with_album_fallback(TRACK, &ContextKind::Track, &device(), Some(ALBUM))
+        .play_with_context_fallback(TRACK, &ContextKind::Track, &device(), Some(ALBUM))
         .await
         .expect_err("both refused and nothing started");
     assert!(
@@ -149,7 +149,7 @@ async fn refused_album_retry_that_librespot_reports_playing_is_a_success() {
     };
     let device = device();
     let (played, ()) = tokio::join!(
-        client.play_with_album_fallback(TRACK, &ContextKind::Track, &device, Some(ALBUM)),
+        client.play_with_context_fallback(TRACK, &ContextKind::Track, &device, Some(ALBUM)),
         librespot_starts
     );
     played.expect("a refused retry followed by `playing` is a success");
@@ -167,7 +167,7 @@ async fn refused_track_play_without_album_is_not_retried() {
     mount_uris_play(&api, 403, RESTRICTED).await;
 
     let err = client
-        .play_with_album_fallback(TRACK, &ContextKind::Track, &device(), None)
+        .play_with_context_fallback(TRACK, &ContextKind::Track, &device(), None)
         .await
         .expect_err("no album, no retry, nothing started");
     assert!(
@@ -189,7 +189,7 @@ async fn refused_album_play_is_not_retried() {
         .await;
 
     let err = client
-        .play_with_album_fallback(ALBUM, &ContextKind::Album, &device(), Some(ALBUM))
+        .play_with_context_fallback(ALBUM, &ContextKind::Album, &device(), Some(ALBUM))
         .await
         .expect_err("album play refused and nothing started");
     assert!(
@@ -216,7 +216,7 @@ async fn track_play_failing_other_than_restriction_is_not_retried() {
         mount_album_retry(&api, 204, "", 0).await;
 
         let err = client
-            .play_with_album_fallback(TRACK, &ContextKind::Track, &device(), Some(ALBUM))
+            .play_with_context_fallback(TRACK, &ContextKind::Track, &device(), Some(ALBUM))
             .await
             .expect_err("a non-restriction failure stays a failure");
         if status == 500 {

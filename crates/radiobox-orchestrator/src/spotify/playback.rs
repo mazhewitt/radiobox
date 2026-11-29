@@ -63,24 +63,25 @@ impl SpotifyClient {
         kind: &ContextKind,
         device: &DeviceInfo,
     ) -> Result<(), SpotifyError> {
-        self.play_with_album_fallback(context_uri, kind, device, None)
+        self.play_with_context_fallback(context_uri, kind, device, None)
             .await
     }
 
-    /// [`Self::play_context`], plus one fallback for a track play: when the
-    /// `uris` play is answered 403 "Restriction violated" and the track's
-    /// album is known, it is retried at once — without waiting the
-    /// confirmation window — as the album context starting at the track
-    /// (`.scratch/spotify-track-play-refused-silent/01`: librespot 0.8.0
-    /// stopped starting single-track plays on 2026-11-23, album contexts
-    /// still start). The retry's answer is judged by the same rules as any
-    /// play. No other kind, and no other failure, is retried.
-    pub async fn play_with_album_fallback(
+    /// [`Self::play_context`], plus one fallback for a single-item play:
+    /// when a track's or episode's `uris` play is answered 403 "Restriction
+    /// violated" and its album (track) or show (episode) is known, it is
+    /// retried at once — without waiting the confirmation window — as that
+    /// context starting at the item
+    /// (`.scratch/spotify-track-play-refused-silent/01` and `/02`: librespot
+    /// 0.8.0 stopped starting single-item plays on 2026-11-23, contexts still
+    /// start). The retry's answer is judged by the same rules as any play.
+    /// No other kind, and no other failure, is retried.
+    pub async fn play_with_context_fallback(
         &self,
         context_uri: &str,
         kind: &ContextKind,
         device: &DeviceInfo,
-        track_album_uri: Option<&str>,
+        fallback_context_uri: Option<&str>,
     ) -> Result<(), SpotifyError> {
         // Baseline for confirming a refused play (below). Taken before the
         // transfer so a `playing` that beats either response counts, and one
@@ -140,9 +141,19 @@ impl SpotifyClient {
         };
         let path = format!("/v1/me/player/play?device_id={}", urlencode(&device.id));
         let resp = self.api_request(Method::PUT, &path, Some(body)).await?;
-        let album = track_album_uri.filter(|_| matches!(kind, ContextKind::Track));
-        let resp = match album {
-            Some(album_uri) if resp.status() == StatusCode::FORBIDDEN => {
+        let fallback = match kind {
+            ContextKind::Track => {
+                fallback_context_uri.map(|uri| (uri, ContextKind::Album, "track", "album"))
+            }
+            ContextKind::Episode => {
+                fallback_context_uri.map(|uri| (uri, ContextKind::Show, "episode", "show"))
+            }
+            _ => None,
+        };
+        let resp = match fallback {
+            Some((fallback_uri, fallback_kind, item, context))
+                if resp.status() == StatusCode::FORBIDDEN =>
+            {
                 let text = resp.text().await.unwrap_or_default();
                 if !is_benign_restriction(StatusCode::FORBIDDEN, &text) {
                     return Err(SpotifyError::Rejected {
@@ -154,24 +165,24 @@ impl SpotifyClient {
                     target: "spotify",
                     status = 403u16,
                     uri = context_uri,
-                    album_uri,
+                    fallback_uri,
                     body = %text,
-                    "track play returned 403 Restriction violated — retrying at once as its album with the track as the offset"
+                    "{item} play returned 403 Restriction violated — retrying at once as its {context} with the {item} as the offset"
                 );
                 let body = serde_json::json!({
-                    "context_uri": album_uri,
+                    "context_uri": fallback_uri,
                     "offset": { "uri": context_uri },
                 });
                 let resp = self.api_request(Method::PUT, &path, Some(body)).await?;
                 let result = self
-                    .judge_play(resp, started_at, &ContextKind::Album, album_uri, device)
+                    .judge_play(resp, started_at, &fallback_kind, fallback_uri, device)
                     .await;
                 match &result {
                     Ok(()) => {
-                        info!(target: "spotify", uri = context_uri, album_uri, "track play fallback to album context started")
+                        info!(target: "spotify", uri = context_uri, fallback_uri, "{item} play fallback to {context} context started")
                     }
                     Err(err) => {
-                        info!(target: "spotify", uri = context_uri, album_uri, error = %err, "track play fallback to album context failed")
+                        info!(target: "spotify", uri = context_uri, fallback_uri, error = %err, "{item} play fallback to {context} context failed")
                     }
                 }
                 return result;
@@ -568,3 +579,7 @@ mod routing_order_tests;
 #[cfg(test)]
 #[path = "playback_track_fallback_tests.rs"]
 mod track_fallback_tests;
+
+#[cfg(test)]
+#[path = "playback_episode_fallback_tests.rs"]
+mod episode_fallback_tests;

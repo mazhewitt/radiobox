@@ -42,7 +42,7 @@ struct RawTrack {
     #[allow(dead_code)]
     artists: Vec<RawArtistRef>,
     /// The track's album: the fallback context when Spotify refuses the
-    /// track's own play (see [`SearchResult::album_uri`]).
+    /// track's own play (see [`SearchResult::fallback_context_uri`]).
     #[serde(default)]
     album: Option<RawAlbumRef>,
 }
@@ -316,7 +316,7 @@ fn resolve_outcome(parsed: SearchResponse, q: &StructuredQuery) -> SearchOutcome
     if has_value(&q.track) {
         if let Some(t) = tracks.first() {
             return SearchOutcome::Pick(SearchResult {
-                album_uri: track_album_uri(t),
+                fallback_context_uri: track_album_uri(t),
                 ..SearchResult::new(t.uri.clone(), t.name.clone(), ContextKind::Track)
             });
         }
@@ -367,7 +367,7 @@ fn resolve_outcome(parsed: SearchResponse, q: &StructuredQuery) -> SearchOutcome
         }
         if let Some(t) = tracks.first() {
             return SearchOutcome::Pick(SearchResult {
-                album_uri: track_album_uri(t),
+                fallback_context_uri: track_album_uri(t),
                 ..SearchResult::new(t.uri.clone(), t.name.clone(), ContextKind::Track)
             });
         }

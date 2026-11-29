@@ -205,7 +205,7 @@ pub(crate) async fn resolve_show_episode_pick(
             uri: ep.uri.clone(),
             name: ep.name.clone(),
             kind: ContextKind::Episode,
-            album_uri: None,
+            fallback_context_uri: Some(search.uri.clone()),
         }),
         Err(SelectErr::CoarsePrecision) => Err(SelectorMiss::CoarsePrecision),
         // `TopicNotPositional` is unreachable here — a `Topic` token took

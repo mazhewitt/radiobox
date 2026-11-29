@@ -191,11 +191,12 @@ pub struct SearchResult {
     pub uri: String,
     pub name: String,
     pub kind: ContextKind,
-    /// A track pick's album, from the search result. The fallback context
-    /// when Spotify refuses the track's own play
-    /// (`SpotifyClient::play_with_album_fallback`). `None` for every other
-    /// kind, and for a track known only by its URI (a remembered item).
-    pub album_uri: Option<String>,
+    /// The context a single-item play falls back to when Spotify refuses
+    /// the item's own `uris` play (`SpotifyClient::play_with_context_fallback`):
+    /// a track pick's album, from the search result, or an episode's show,
+    /// from the show it was resolved from. `None` for every other kind, and
+    /// for an item known only by its URI (a remembered item).
+    pub fallback_context_uri: Option<String>,
 }
 
 impl SearchResult {
@@ -205,7 +206,7 @@ impl SearchResult {
             uri,
             name,
             kind,
-            album_uri: None,
+            fallback_context_uri: None,
         }
     }
 }
