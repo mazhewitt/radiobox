@@ -1,6 +1,6 @@
 # Shopping turns: listen to the audio a second time, knowing it is a shopping item
 
-Status: ready-for-human (measured 2026-11-29; decision owed — see Comments) — was: ready-for-agent (unit 1, the confirmation on the prod recogniser, then unit 2 behind a flag that defaults to off; turning it on in prod is Maz's call)
+Status: ready-for-human (escalated 2026-11-29, scratch-loop: two attempts failed) — was: ready-for-human (measured 2026-11-29; decision owed — see Comments) — was: ready-for-agent (unit 1, the confirmation on the prod recogniser, then unit 2 behind a flag that defaults to off; turning it on in prod is Maz's call)
 Priority: high (halves the item errors in the probe, and cannot affect any other command)
 Reported: 2026-11-29
 Reporter: mazda ("I would like things that go on the shopping list to be re-examined for an item that you might buy"); probes and write-up by claude
@@ -176,3 +176,7 @@ Run A is correct. Run B's table is not on the issue's scale. A reused the probe'
 Oat milk also shows a different prod reading in each table ("oatmeal" vs unparseable), but both count it as fixed.
 
 I also corrected one claim in A. It says counting chili/chilli as right gives +4. That leniency is applied to one side only: mini-cokes to mini cokes is also a punctuation-only change. Applying leniency to both gives +3, the same as the strict figure. Every scoring gives +2 or +3, so the verdict is the same either way: below the stop threshold of 4, and unit 2 should not be started.
+
+### 2026-11-29 (scratch-loop escalation)
+
+Escalated after two failed loop attempts. The implementer returned pushback: the work only goes ahead if unit 1 shows at least 4 more clips right, and that is not met. Unit 1 measured a net +3 (97 against 94 of 106; another scoring gives +2). The measurement also found that the shopping prompt invents items: 6 non-shopping media clips came back as shopping adds such as "add eggs/butter/salt to the shopping list", with the model echoing the prompt's own words. Building unit 2 (the optional initial_prompt in the ASR proto, keeping the turn's WAV on /listen, and the RADIOBOX_SHOPPING_RELISTEN flag) would go against the issue's own stop rule. Whether to override that is Maz's call. If he does, re-dispatch the item. No code changes were left in the tree to revert.
