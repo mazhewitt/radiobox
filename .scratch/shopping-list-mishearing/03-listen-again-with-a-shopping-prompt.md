@@ -1,6 +1,6 @@
 # Shopping turns: listen to the audio a second time, knowing it is a shopping item
 
-Status: ready-for-agent (unit 1, the confirmation on the prod recogniser, then unit 2 behind a flag that defaults to off; turning it on in prod is Maz's call)
+Status: ready-for-human (measured 2026-11-29; decision owed — see Comments) — was: ready-for-agent (unit 1, the confirmation on the prod recogniser, then unit 2 behind a flag that defaults to off; turning it on in prod is Maz's call)
 Priority: high (halves the item errors in the probe, and cannot affect any other command)
 Reported: 2026-11-29
 Reporter: mazda ("I would like things that go on the shopping list to be re-examined for an item that you might buy"); probes and write-up by claude
@@ -115,3 +115,64 @@ server ignores the new field safely only if the proto change is additive (it is)
 the Pi. Rollback: the flag.
 
 ## Comments
+
+### 2026-11-29 (scratch-loop measurement)
+
+## Unit 1 result (reconciled from two independent runs, 2026-11-29)
+
+**Method.** Quiet gate: before each run, Loki on the NAS was queried read-only from the Pi (`ssh radiobox-pi curl -G http://192.168.1.9:3100/loki/api/v1/query_range`, `{unit="radiobox-orchestrator.service"} |= "post-ASR transcript ready"`, last 20 min). It returned 0 turns before, between and after the runs.
+
+On the Studio, a second radiobox-asr-server was started with the prod binary and the prod model file (`/usr/local/var/radiobox/models/ggml-large-v3.bin`; the eval copy has the same sha1). It ran with `RADIOBOX_ASR_INITIAL_PROMPT` set to the probe's shopping prompt, verbatim, on a spare loopback port (8651 in run A, 8661 in run B). It was driven by `cd tools/turn_audit; uv run radiobox-asr-eval run --out /usr/local/var/radiobox/turn-audit/asr-eval --split dev|holdout`. Timings were dev 705 clips in about 6:00 and holdout 100 clips in 0:51, with 0 errors. Afterwards the server was stopped and nothing was left on the port. Prod :8645 was not touched.
+
+Two independent runs produced the same transcripts: all 705 dev clips identical, and 99 of 100 holdout clips identical. The one holdout difference is the repetition length of a fabricated "add butter" on a media clip.
+
+Scoring uses the probe's own `norm()`/`item()` from `probe/redecode_with_shopping_prompt.py`, verbatim, against gold-dev.csv and gold.csv. It reproduces the probe's 106-clip set exactly, and compares with the existing `results/{dev,holdout}/large-v3__sentence5.jsonl` (prod prompt). The outputs are `results/{dev,holdout}/large-v3__shopping.jsonl`, outside the repo. The scoring script is `/private/tmp/claude-501/-Users-mazhewitt-projects-radiobox/a063fd1a-1c32-4cc7-8615-21c19fe73334/scratchpad/score.py`.
+
+**whisper.cpp large-v3 (prod build), temperature 0, 106 human-labelled shopping clips (88 dev + 18 holdout)**
+
+| Reading | Item exactly right (of 106) | Of the 76 clips whose item is not named in the shopping prompt |
+|---|---|---|
+| Prod prompt (large-v3__sentence5) | 94 | 66 |
+| Shopping prompt (second server) | **97** | **68** |
+| Right in at least one of the two | 99 | |
+| Probe's claim (mlx-whisper) | 92 to 99 (+7) | 65 to 70 |
+
+By split, prod prompt to shopping prompt: dev 77 to 81 (of 88), holdout 17 to 16 (of 18).
+
+**The net gain is +3, under half the probe's +7 and below the issue's bar of 4 more clips right. The stop-and-report rule applies, so unit 2 should not be started.** The probe's prod-prompt baseline was 92 on mlx-whisper, while the whisper.cpp prod build already gets 94, so there is less left to fix. If the two punctuation-only changes are treated leniently, the net is still +3: chilli/chili counted right, and mini-cokes/mini cokes no longer counted as a fix. A second, differently written matcher (hyphens become spaces, and "to/on" is required before "shopping") gives 94 to 96 of 105. Under any matcher the gain is +2 or +3.
+
+Gross movement is 5 fixed and 2 broken.
+- Fixed: oatmeal to oat milk, charlotte to shallots, mini-cokes to mini cokes (hyphen only), tin salmon to tinned salmon, baked fiends to baked beans.
+- Broke: "erin" to "margarine". The probe had already flagged this label as doubtful.
+- Broke: "chilli flakes" to "chili flakes" (spelling only).
+- Wrong in both readings and different from each other: puy lentils ("brie lentils" / "three lentils"), tinned tomatoes ("10 tomatoes" / "ten tomatoes"; the probe's fix did not reproduce), olive oil ("the foil" / "oil"), fennel tea ("penalty" / "tennel tea").
+- Wrong in both readings and identical: shallots ("lots"), orchid food ("all kid food"), ajvar ("ivar").
+- The probe's nitrile-gloves and batter-to-butter fixes were already right on the prod build.
+
+Five truncated-gold shopping clips sit outside the 106 because their gold has no full item. All five moved the right way:
+- "pouilly lentils" to "puy lentils to the shopping list"
+- "put eggs on the shelf" to "...shopping list"
+- "tin tomatoes ... show" to "tinned tomatoes ... shopping list"
+- "add honey to the cake" to "...shopping list"
+- "add butter to the show" to "...shopping list"
+Counting them would rest on my reading of the transcripts rather than human gold, so they are not scored.
+
+**The second reading does turn noise into shopping items (the hazard the issue warned about).** Of the 699 clips that are not a shopping add, the shopping prompt changed the transcript on 171. Six media clips (TV or false wakes, empty gold) became invented shopping adds:
+- "hey, johnny." became "hey jarvis, add eggs to the shopping list."
+- "hey jarvis, play that." became "...add a little bit of butter..."
+- "play the whole city" became "add butter..."
+- "you can get in careers ... dried fishes" became "...add a little bit of salt..."
+- "post-cost, you can gum this in people's heads" became "...add a little bit of butter..."
+- "...off the stove." (holdout) became "add butter to the shopping list", repeated.
+The inserted items are the prompt's own words (butter, eggs) or close to them (salt). This is the model echoing the prompt, not recognising speech. Unit 2 would only re-read turns already claimed as shopping, which limits the exposure. A false wake that the classifier claims as shopping would still risk an invented item.
+
+**Caveats.** Scoring is an exact match on the extracted item, so spelling variants count as wrong. The baseline differs from the probe's (94 vs 92) because this is the whisper.cpp prod build, not mlx-whisper. This was a fresh server process with the same weights and flags, not prod :8645. The dev run took about 6 minutes, not the "under two minutes" the issue estimated, though the box was quiet; the 51 s holdout run suggests that is just how long whisper.cpp takes, not load. It is one prompt at temperature 0, on clips from August to October. The 18 holdout clips have now been looked at twice. Whether to go ahead with unit 2 anyway is for Maz to decide.
+
+Discrepancies: The two tables differ (A: 94 to 97 of 106; B: 94 to 96 of 105), but this comes only from how each run scored the clips, not from what the ASR heard. I checked the transcripts directly: results/dev/large-v3__shopping.jsonl and large-v3__shoprelisten.jsonl are identical on all 705 dev clips. On holdout, 99 of 100 match. The one that differs is a media clip ("...off the stove") where both runs invent "add butter to the shopping list" and only the length of the repetition tail varies. That is whisper.cpp repetition nondeterminism and has no effect on scoring.
+
+Run A is correct. Run B's table is not on the issue's scale. A reused the probe's own norm() and item() from .scratch/shopping-list-mishearing/probe/redecode_with_shopping_prompt.py verbatim, and that is the metric the issue's 92 to 99 and the "fewer than 4 more clips right" threshold are defined on. B wrote its own matcher, and it moves the counts in two ways:
+(1) Its norm() turns "-" into a space. Prod's "mini-cokes" therefore counts as right under the prod prompt, so B never shows it as fixed. A follows the probe, which keeps hyphens, and counts it as fixed.
+(2) Its item() requires "to/on" before "shopping". That drops the holdout clip whose gold is "Jarvis, add oats the shopping list." (right in both readings), so B has 105 clips, not 106.
+Oat milk also shows a different prod reading in each table ("oatmeal" vs unparseable), but both count it as fixed.
+
+I also corrected one claim in A. It says counting chili/chilli as right gives +4. That leniency is applied to one side only: mini-cokes to mini cokes is also a punctuation-only change. Applying leniency to both gives +3, the same as the strict figure. Every scoring gives +2 or +3, so the verdict is the same either way: below the stop threshold of 4, and unit 2 should not be started.
