@@ -10,6 +10,10 @@ use super::SpotifyClient;
 mod phonetic;
 use phonetic::phonetic_keys;
 
+#[path = "search_shortlist.rs"]
+mod shortlist;
+use shortlist::{log_shortlist, shortlist};
+
 #[derive(Deserialize, Debug)]
 struct SearchResponse {
     #[serde(default)]
@@ -34,12 +38,8 @@ struct RawTrack {
     uri: String,
     name: String,
     #[serde(default)]
-    #[allow(dead_code)]
     popularity: Option<u32>,
-    /// Deserialised-but-unread until `04-spotify-side` §A (match
-    /// confidence: compare the returned artist against the requested one).
     #[serde(default)]
-    #[allow(dead_code)]
     artists: Vec<RawArtistRef>,
     /// The track's album: the fallback context when Spotify refuses the
     /// track's own play (see [`SearchResult::fallback_context_uri`]).
@@ -59,7 +59,6 @@ fn track_album_uri(t: &RawTrack) -> Option<String> {
 #[derive(Deserialize, Debug)]
 struct RawArtistRef {
     #[serde(default)]
-    #[allow(dead_code)]
     name: String,
     #[serde(default)]
     #[allow(dead_code)]
@@ -88,12 +87,8 @@ struct RawArtist {
 struct RawAlbum {
     uri: String,
     name: String,
-    #[allow(dead_code)]
     popularity: Option<u32>,
-    /// Deserialised-but-unread until `04-spotify-side` §A (match
-    /// confidence on album hits).
     #[serde(default)]
-    #[allow(dead_code)]
     artists: Vec<RawArtistRef>,
 }
 
@@ -240,7 +235,9 @@ impl SpotifyClient {
             .as_ref()
             .and_then(|a| a.items.iter().flatten().next())
             .map(|a| a.name.clone());
+        let shortlist = shortlist(&parsed);
         let outcome = resolve_outcome(parsed, q);
+        log_shortlist(rung, query_str, shortlist, &outcome);
         log_search_attempt(rung, query_str, types, &outcome, top_artist.as_deref());
         Ok(outcome)
     }

@@ -1,6 +1,6 @@
 # Log what Spotify search returned, not only what was picked
 
-Status: ready-for-agent
+Status: unit 1 landed 2026-11-29; remaining: unit 2 (search_spotify search-only tool) and the after-deploy replay — was: ready-for-agent
 Priority: medium (small and inert; it is the data `20` waits for)
 Reported: 2026-11-29
 Reporter: claude (from the 2026-11-29 Spotify evidence pull for mazda)
@@ -47,3 +47,13 @@ Replay the 37 search queries logged in November through `search_spotify` on the 
 `probe-2026-11-29/`. That is the replay set for `20`.
 
 ## Comments
+
+### 2026-11-29 (scratch-loop, opus-implementer + adversarial-critic) — unit 1 landed
+
+Every Spotify search rung that returns at least one candidate now logs one `spotify search shortlist` line (target `spotify`, `rung`, `q`, `shortlist` JSON array). Each candidate has `kind`, `name`, `artists`, `popularity`, `uri`; the played one gets `picked: true`. Order as returned, at most five per kind; an empty search logs nothing. Search, pick and speech behaviour unchanged (41 existing `spotify::search` lib tests pass).
+
+- Code is in the new submodule `spotify/search_shortlist.rs` (`#[path]`, like `phonetic`) because `search.rs` would have exceeded the size gate; it is now 1325 lines.
+- Removed the `dead_code` allows on track/album `popularity`/`artists` and `RawArtistRef.name`.
+- Artist/playlist/show candidates carry `artists: []`; playlists and shows `popularity: null` (Spotify omits them).
+- Tests added: `tests/spotify_search_shortlist_log.rs::shortlist_logs_every_candidate_with_artists_and_one_pick`, `::empty_search_logs_no_shortlist`. Mutation: 2 mutations, all red. Gate: `make test-local` EXIT=0.
+- Deferred: unit 2 (`search_spotify` search-only tool) and the Pi replay.
