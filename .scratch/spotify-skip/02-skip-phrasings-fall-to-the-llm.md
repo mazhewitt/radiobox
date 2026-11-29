@@ -1,6 +1,6 @@
 # Only a bare "next" or "skip" is recognised without the LLM; "next track" goes to the Spotify play skill
 
-Status: ready-for-agent (re-queued twice 2026-11-30; both losses were formatter runs, not the fix. Rule now: run no formatter at all, see the last comment)
+Status: done (implemented 2026-11-30) — was: ready-for-agent (re-queued twice 2026-11-30; both losses were formatter runs, not the fix. Rule now: run no formatter at all, see the last comment)
 Priority: medium (do `01` first; this one makes skips faster and stops four known misroutes)
 Reported: 2026-11-29
 Reporter: mazda ("issues with … skipping tracks"); evidence pull and write-up by claude
@@ -114,3 +114,13 @@ changed. The fix itself was again right (4 of 6 new tests red before it).
 **Rule for this ticket: run no formatter at all.** No `cargo fmt`, no `rustfmt`, in any
 form, including `--check`. No gate in `make test-local` checks formatting. Write new code
 in the style of the lines around it. If a command is denied, stop and report.
+
+### 2026-11-30 (scratch-loop, opus-implementer + adversarial-critic): landed
+
+Done. playback_control/mod.rs regexes claim the natural next/previous phrasings; registration in skills/mod.rs; extra assertion in bbc_tests.rs (bare verbs next/previous still not claimed by BBC); OpenSpec change `skip-phrasings-claim-via-regex` (proposal, tasks, skill-routing delta).
+
+Tests added in `skills/skill_routing_skip_phrasings_tests.rs`: skip_phrasings_are_claimed_by_playback_control_under_spotify, skip_phrasings_under_bbc_on_demand_are_claimed_and_refused (asserts action next/previous per phrase), stepping_and_spotify_track_phrases_are_not_claimed_by_playback_control, go_back_with_a_duration_is_still_a_seek; plus the extended bbc bare-verbs test.
+
+Critic finding (fixed): the mixed phrase list could not tell Previous from Next. Now NEXT_PHRASES (9) and PREVIOUS_PHRASES (5), with phrases_with_action() pairing each to its expected action. Mutation: adding `|last (?:song|track|tune)` to the Next regex turned the BBC test red; original restored. 5 mutations inside the diff, all red.
+
+Gate: make test-local exit 0. No formatter run. Rebutted findings: none. Deferred: "get track" recogniser misheard form (follow-up, as in Fix 3); routing-corpus rows (need recorded WAVs).

@@ -3874,6 +3874,13 @@ mod episode_step_claim {
                     .is_none(),
                 "{text:?} is a playback-control turn"
             );
+            assert!(
+                crate::skills::PlaybackControlSkill::new()
+                    .claim(&ctx, &Utterance::text(text.to_string()))
+                    .await
+                    .is_some(),
+                "{text:?} is claimed by playback-control"
+            );
         }
     }
 

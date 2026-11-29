@@ -120,7 +120,10 @@ static PLAYBACK_PATTERNS: LazyLock<Vec<PlaybackPattern>> = LazyLock::new(|| {
             r"^resume spotify$",
             PlaybackAction::ResumeProvider(ResumeTarget::Spotify),
         ),
-        mk(r"^(?:next|skip)$", PlaybackAction::Next),
+        mk(
+            r"^(?:(?:next|skip)(?: (?:(?:this|that|the|a) )?(?:song|track|tune))?|skip (?:it|this|some))(?: please)?$",
+            PlaybackAction::Next,
+        ),
         // Volume up/down — widened to the natural-language phrasings users
         // actually say so a degraded turn hits this 9 ms regex path instead
         // of falling into the (sometimes cold, ~14 s, occasionally erroring)
@@ -162,7 +165,7 @@ static PLAYBACK_PATTERNS: LazyLock<Vec<PlaybackPattern>> = LazyLock::new(|| {
             },
         ),
         mk(
-            r"^(?:previous|previous track|go back)$",
+            r"^(?:previous|(?:previous|last) (?:song|track|tune)|go back(?: a (?:song|track))?)(?: please)?$",
             PlaybackAction::Previous,
         ),
         mk(
