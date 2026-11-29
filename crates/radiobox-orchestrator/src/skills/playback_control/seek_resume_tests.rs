@@ -86,7 +86,7 @@ async fn seed_airing_programme(ctx: &OrchestratorContext, station: &str) {
 }
 
 /// `"<METHOD> <path>"` for every request `server` has seen, in order.
-async fn requests(server: &MockServer) -> Vec<String> {
+pub(super) async fn requests(server: &MockServer) -> Vec<String> {
     server
         .received_requests()
         .await
@@ -621,7 +621,7 @@ async fn an_in_stream_seek_during_the_listen_window_ends_playing() {
 }
 
 /// Poll until `server` has seen `request` (`"<METHOD> <path>"`).
-async fn wait_for_request(server: &MockServer, request: &str) {
+pub(super) async fn wait_for_request(server: &MockServer, request: &str) {
     for _ in 0..400 {
         if requests(server).await.iter().any(|r| r == request) {
             return;
@@ -764,7 +764,7 @@ async fn a_listen_window_ending_during_the_seek_resume_does_not_resume_again() {
 /// A Spotify-provider context whose Web API is `api` and whose resolver is a
 /// live wiremock (`dry_run` off), so a stray resolver `/unpause` is observed
 /// rather than short-circuited.
-async fn spotify(
+pub(super) async fn spotify(
     dir: &TempDir,
     accounts: &MockServer,
     api: &MockServer,
@@ -833,7 +833,11 @@ async fn mount_spotify_seek(api: &MockServer, status: u16) {
 
 /// The Spotify seek (`seek_path`) was sent and exactly one Web API resume
 /// followed it; the resolver saw nothing.
-async fn assert_spotify_resumed(api: &MockServer, resolver: &MockServer, seek_path: &str) {
+pub(super) async fn assert_spotify_resumed(
+    api: &MockServer,
+    resolver: &MockServer,
+    seek_path: &str,
+) {
     let seen = requests(api).await;
     let seek_at = seen
         .iter()
@@ -1059,7 +1063,10 @@ async fn seek_relative_forward_at_the_live_edge_politely_refuses() {
 #[tokio::test]
 async fn seek_relative_with_nothing_playing_refuses_without_seeking() {
     let (resolver, ctx) = bbc(contract("state/idle")).await;
-    assert_ne!(ctx.state.playback.current_provider().await, Provider::Spotify);
+    assert_ne!(
+        ctx.state.playback.current_provider().await,
+        Provider::Spotify
+    );
 
     let out = dispatch_playback(&ctx, &seek_cmd(-30), IntentVia::Regex)
         .await

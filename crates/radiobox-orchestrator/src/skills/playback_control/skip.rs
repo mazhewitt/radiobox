@@ -27,12 +27,13 @@ pub(super) async fn dispatch_skip(
 
     match playback_skip(&ctx.state, direction).await {
         Ok(SkipOutcome::SpotifyOk) => {
-            // Skip implicitly resumes — the new track plays. Clear
-            // any UserStopped from a prior stop and mark Playing.
-            ctx.state
-                .conversation
-                .note_provider_playing(Provider::Spotify)
-                .await;
+            // Skip implicitly resumes — the new track plays, even after a
+            // "stop". The wake paused Spotify for the mic and the Web API's
+            // `next`/`previous` does not resume a paused device, so record
+            // Playing and resume now, the way a voice seek does (gated on
+            // the turn's epoch: a turn a newer wake superseded resumes
+            // nothing, and the window-end owes no second resume).
+            super::seek_resume::resume_after_seek(ctx, Provider::Spotify).await;
             Ok(SkillOutcome {
                 reply_text: None,
                 via,
@@ -45,10 +46,6 @@ pub(super) async fn dispatch_skip(
                 // (per add-spotify-playback design.md D3).
                 confirmation: None,
                 activation_args: crate::skills::shared::activation_args_for(resolved),
-                // /listening/start paused Spotify for the mic;
-                // Spotify's `next` does not auto-resume on a paused
-                // device. The state transition above makes
-                // end_listen route the resume correctly.
                 attributed_skill: Some("playback-control"),
                 follow_up: None,
             })

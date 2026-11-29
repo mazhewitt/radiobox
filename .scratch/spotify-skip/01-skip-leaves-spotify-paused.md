@@ -1,6 +1,6 @@
 # "Skip song" moves Spotify to the next track and leaves it paused
 
-Status: ready-for-agent
+Status: code landed 2026-11-29, human Pi check (task 1.3, after deploy) outstanding — was: ready-for-agent
 Priority: high (no Spotify skip is known to have worked in 90 days of logs)
 Reported: 2026-11-29
 Reporter: mazda ("issues with … skipping tracks"); evidence pull and write-up by claude
@@ -74,3 +74,11 @@ With Spotify playing, say "skip song": the next track is heard within about two
 seconds, and the log shows `next` followed by `event=playing`.
 
 ## Comments
+
+### 2026-11-29 (scratch-loop, opus-implementer + adversarial-critic)
+
+A voice skip on Spotify now resumes playback. In `skip.rs` the SpotifyOk arm called `note_provider_playing`, which overwrote `ListenDucked`, so the end of the listen window sent no resume. It now calls `seek_resume::resume_after_seek(ctx, Provider::Spotify)`, which records Playing only while the turn's epoch is current and then sends `PUT /v1/me/player/play`. Result: one resume after a skip following a wake pause, playback starting after "stop" (UserStopped), and no resume when a newer wake superseded the turn. The false comment is gone. BBC refusal arm and MCP path unchanged.
+
+Four tests written first in new `skip_resume_tests.rs` (failed for the expected reason): next after wake pause resumes once; previous likewise; a skip superseded by a barge-in wake sends no resume; next after stop starts playback. Harness helpers in `seek_resume_tests.rs` made `pub(super)`.
+
+Spec delta in `openspec/changes/spotify-skip-resumes-playback/` (validates): ADDED spotify-playback requirement (3 scenarios), MODIFIED audio-duck-on-wake. New tests carry `// spec-pending (link on archive ...)` comments; on archive convert to `// spec:` tags and run `spec_trace.py apply`. Mutation test: 4 mutations, all red. `make test-local` exit 0. `make test-all` (Fusion VM leg) not run. Task 1.3 (Pi check after deploy) left open.

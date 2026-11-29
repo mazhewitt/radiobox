@@ -60,6 +60,8 @@ mod seek_resume_tests;
 mod skill_routing_regex_claims_tests;
 mod skip;
 #[cfg(test)]
+mod skip_resume_tests;
+#[cfg(test)]
 mod skill_routing_jword_normalise_tests;
 #[cfg(test)]
 mod tests_common;
