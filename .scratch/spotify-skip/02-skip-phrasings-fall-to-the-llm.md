@@ -1,0 +1,71 @@
+# Only a bare "next" or "skip" is recognised without the LLM; "next track" goes to the Spotify play skill
+
+Status: ready-for-agent
+Priority: medium (do `01` first; this one makes skips faster and stops four known misroutes)
+Reported: 2026-11-29
+Reporter: mazda ("issues with … skipping tracks"); evidence pull and write-up by claude
+Related: `01-skip-leaves-spotify-paused.md`, spec `openspec/specs/skill-routing`, spec `openspec/specs/episode-navigation` (bare stepping phrases)
+
+## What happened (Pi, 2026-09-01 to 2026-11-29, 9 skip-style turns)
+
+| Heard | Times | Route | Result |
+|---|---|---|---|
+| "skip song" | 2 | classifier scored it `weather` at 0.0 → LLM picker → aggregator → `next` | right action, about 1.1 s of routing (then bug `01`) |
+| "skip some" (said "skip song", inferred) | 1 | aggregator → `next` | right action |
+| "skip 7 songs ahead" | 1 | aggregator → one `next` | six skips dropped; the tool has no count |
+| "get the track" / "get track" / "get jarvis next track" (said "next track"; "next" heard as "get") | 4 | **claimed by the Spotify play skill**, because its claim matches the word "track" anywhere (`skills/spotify/intent.rs:77-79`) | no search ran and a reply was spoken; by the code this is the empty-query branch, "Resuming Spotify." Nothing was skipped. |
+| "play a new song" | 1 | classifier `bbc` 0.78 → `play_live_radio(6 Music)` | BBC 6 Music replaced Spotify; "stop" 23 s later |
+
+Nobody said a bare "skip" or "next" in 90 days, which is the only form
+`skills/playback_control/mod.rs:121` claims (`^(?:next|skip)$`). "Previous" and "go
+back" never occurred.
+
+## Why Kev is not the answer here
+
+The set of skip phrases is small and closed, so a regex decides it in under a
+millisecond. A zero-shot probe of Kev-4B on the Studio (2026-11-29, 12 phrases, one
+question: which playback action?) put "skip" at none 0.38 / previous 0.34 / next 0.24,
+and "skip song" at next 0.41. It does not know the house meaning of "skip".
+
+## Fix
+
+1. **Claim the natural phrasings in playback-control**, anchored like every other
+   entry in that table:
+   - Next: `next|skip`, optionally followed by `this|that|the|a`, optionally followed
+     by `song|track|tune`; plus `skip it`, `skip this`, `next song please` style
+     trailing "please" if the normaliser does not already strip it. Include
+     `skip some`: it is what the recogniser writes for "skip song".
+   - Previous: `previous|last` + `song|track|tune`, and `go back a (song|track)`.
+   - **Do not add "one" or "episode".** "Next one" and "previous episode" belong to BBC
+     stepping (`skills/bbc_step.rs:37-44`), and playback-control is ordered before the
+     BBC skill in the manifest.
+   - Playback-control is also ordered before the Spotify skill, so "next track" then
+     never reaches the Spotify claim.
+2. **On the BBC these phrases keep today's refusal** ("there's nothing to skip on the
+   radio"). No change to bare "next" on an on-demand episode; that is a recorded
+   decision in `episode-navigation`.
+3. **"get track" / "get the track"**: leave to the recogniser. The ASR prompt has no
+   skip example; `.scratch/shopping-list-mishearing/01` measures a prompt that adds
+   one. If that does not fix it, claim `get (the )?(next )?track` as Next when Spotify
+   is the provider, in a follow-up.
+
+## Tests (failing first)
+
+- Router tests beside `skill_routing_bare_next_playback_control_refusal_tests.rs`:
+  each new phrase is claimed by playback-control with `via = regex`, with Spotify as
+  the provider and with BBC as the provider. "next one" and "previous episode" with a
+  BBC on-demand item current are still claimed by BBC stepping.
+- "play the next track by radiohead on spotify" and "play the track creep" are still
+  claimed by the Spotify skill (the new entries are anchored, so they cannot match).
+- `bbc_tests.rs:3869` asserts that "next track" "is a playback-control turn" but only
+  checks that the BBC does not claim it. Make it assert the claim.
+- Routing corpus: add rows for the phrases above.
+
+## Not in this ticket
+
+- A count ("skip 7 songs"): one sighting in 90 days.
+- "Play a new song" / "play something else" while Spotify is playing: one sighting, and
+  the meaning is a product decision (next track, or a different artist?). Note it here
+  if it recurs.
+
+## Comments

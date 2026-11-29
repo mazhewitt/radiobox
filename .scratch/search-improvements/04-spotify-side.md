@@ -187,3 +187,20 @@ music keeps losing the word before it can be used.
 - `archive/01-verify-ranker-live-in-prod.md` — standing caveats on a hosted
   model, which Tier 3 would make this repo's first external dependency
 - `archive/04-…`, `archive/06-…`, `archive/08-…` — the originals, unedited
+
+## 2026-11-29: Gate 1 pulled; where the work went
+
+The activations pull this file asks for was done on the Pi's logs for 2026-11-01 to
+2026-11-29 (32 turns that reached Spotify, 24 Spotify-intended requests). Findings and
+next steps are in three tickets, so this file is now background:
+
+- §A (no match confidence) and §C (extraction misfires): `20-kev-verdict-over-the-spotify-shortlist.md`,
+  which waits on `19-log-the-spotify-shortlist.md`. §C's "no observed regression" no
+  longer holds: six turns played the wrong thing because the request was filed under
+  the wrong kind.
+- The largest failure was not inside Spotify at all: 10 of 24 requests went to the BBC
+  because no provider was named. `18-song-by-artist-with-no-provider-plays-a-bbc-programme.md`.
+- §B (resolve by description) did not occur in the month. Leave it.
+- §C mentions a "fast-path regex" for extraction. There is none: the regex only claims
+  the turn; Gemma always extracts.
+

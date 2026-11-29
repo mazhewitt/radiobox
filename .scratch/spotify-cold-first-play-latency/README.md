@@ -57,3 +57,19 @@ The user perceives playback start as "music begins" which librespot handles end-
 
 - `crates/radiobox-orchestrator/src/spotify/mod.rs` — `SpotifyClient`, token refresh logic.
 - `crates/radiobox-orchestrator/src/server.rs` — Ollama keep-alive pattern to mirror.
+
+## 2026-11-29: the slow Spotify turns in November were device reclaims, not token warm-up
+
+From the Pi's logs, 2026-11-01 to 2026-11-29 (32 Spotify turns): 25 took 2.5 s or less
+(median about 1.5 s). Four took 13.9 to 18.7 s: 11-03 10:14, 11-08 16:34, 11-19 22:07
+and 11-29 11:14. All four logged `reclaim: signalled host reclaim trigger` and
+`re-registered` 12 to 18 s later: "Radiobox" was missing from the account's device
+list, so librespot was restarted before the play. Idle time alone does not explain it
+(a play after three idle days on 11-23 did not reclaim). The other three slow turns
+(about 9 s) were refused plays, see `.scratch/spotify-track-play-refused-silent/`.
+
+So the keep-alive ping this issue proposes would not have helped any of them. If slow
+first plays are to be fixed, the question is why the device drops off the list
+(`.scratch/librespot-connect-session-drift/`), and whether the box should say
+something while it reclaims. Status left as it is.
+
