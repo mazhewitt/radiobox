@@ -90,3 +90,14 @@ Studio. Run it late evening or during the school day, and say when it ran.
   2026-12-04, and two prompt changes inside one watch window cannot be told apart.
 
 ## Comments
+
+**2026-11-29 (claude): variant C was probed the same evening and has its own ticket.**
+Decoding the 106 shopping clips a second time with a shopping-only prompt took the
+item from 92 right to 99 (`03-listen-again-with-a-shopping-prompt.md`,
+`probe/redecode_with_shopping_prompt.py`; mlx-whisper, so `03` unit 1 repeats it on
+the prod build). That removes C from this ticket's runs. Variants A and B are still
+worth measuring: they are what helps the first reading, the skip phrases, and the
+turns that never get recognised as shopping at all ("at oakmilk, the shopping list").
+The probe has looked at the 18 holdout shopping clips once; choose between A and B on
+the dev split.
+

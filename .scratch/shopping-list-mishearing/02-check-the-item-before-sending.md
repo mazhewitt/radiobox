@@ -40,6 +40,20 @@ judged plausible, the 13 clearly misheard, the 6 probably misheard.
   (cheddar among the options), it answered none at 0.59. It can only say "this looks
   wrong".
 
+## Where this sits (added 2026-11-29)
+
+Maz asked for the item to be "re-examined for an item that you might buy". Three ways
+were tried; the result is an order of steps:
+
+1. **Listen again** with a shopping prompt (`03`). This is the step that actually
+   recovers the item: 92 → 99 of 106 labelled clips.
+2. **This check**, on whatever item step 1 leaves. It cannot recover an item, but it
+   stops most of what is still wrong from reaching the group. Of the six items still
+   wrong after step 1 in the probe, Kev scores "lots" 0.17, "ivar" 0.32 and "all kid
+   food" 0.36, all held at 0.5.
+3. **Not** a text rewrite by Gemma: it repaired 1 of 14 and changed 8 of 79 good
+   items (`03` has the table).
+
 ## Proposed behaviour
 
 1. **Known items go straight through.** An item the household has had on the list
