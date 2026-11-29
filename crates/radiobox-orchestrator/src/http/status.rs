@@ -3,7 +3,7 @@ use std::sync::Arc;
 use axum::extract::State;
 use axum::response::IntoResponse;
 use axum::Json;
-use radiobox_common::skill_prompts::default_intent_tools;
+use radiobox_common::skill_prompts::{default_intent_tools, mcp_only_tools};
 use serde_json::Value;
 
 use crate::health::{
@@ -33,10 +33,14 @@ pub(super) async fn get_tool_schemas() -> Json<Vec<Value>> {
     // definition, so every served schema stays byte-identical to the shared
     // module's and the union's order is preserved. `play_spotify` is part of
     // the union (ASR-degraded safety net) and has a handler, so it stays.
+    //
+    // `mcp_only_tools` (the `search_spotify` replay diagnostic) follows the
+    // union: served here, never shipped to the voice model.
     let handled = super::tools::handled_tool_names();
     Json(
         default_intent_tools()
             .into_iter()
+            .chain(mcp_only_tools())
             .filter(|tool| {
                 tool["function"]["name"]
                     .as_str()

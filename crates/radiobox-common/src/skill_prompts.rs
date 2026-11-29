@@ -1025,6 +1025,30 @@ pub fn default_intent_tools() -> Vec<Value> {
     tools
 }
 
+/// Tools served only on the MCP HTTP surface, never shipped to the voice
+/// model: diagnostics a person or script calls, which the model must never
+/// pick. `GET /mcp/tools` serves `default_intent_tools()` followed by these,
+/// filtered to the handled tools.
+pub fn mcp_only_tools() -> Vec<Value> {
+    vec![search_spotify_schema()]
+}
+
+/// `search_spotify`: `play_spotify`'s search without the play, for replaying
+/// a logged query's shortlist
+/// (`.scratch/search-improvements/19-log-the-spotify-shortlist.md`). Same
+/// arguments as `play_spotify`.
+pub fn search_spotify_schema() -> Value {
+    let mut schema = play_spotify_schema();
+    schema["function"]["name"] = json!("search_spotify");
+    schema["function"]["description"] = json!(
+        "Run play_spotify's Spotify search without playing anything: returns every \
+         candidate each search rung (structured, then free text) returned, marking the \
+         one play_spotify would pick. Never touches the player, the device or the \
+         provider state. A replay diagnostic, not a voice tool."
+    );
+    schema
+}
+
 // ── Structural tests (slice S3) ─────────────────────────────────────────
 
 #[cfg(test)]

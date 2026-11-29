@@ -33,6 +33,8 @@ const HANDLED_TOOLS: &[&str] = &[
     "now_playing",
     "add_to_shopping_list",
     "play_spotify",
+    // Served from `mcp_only_tools`, never shipped to the voice model.
+    "search_spotify",
 ];
 
 /// Names of the tools with an MCP handler. Used by `get_tool_schemas` to
@@ -170,48 +172,7 @@ pub(super) async fn post_tool(
             Ok(ok(Some("add_to_shopping_list"), result))
         }
         "play_spotify" => {
-            #[derive(serde::Deserialize)]
-            struct PlaySpotifyArgs {
-                #[serde(default)]
-                track: Option<String>,
-                #[serde(default)]
-                album: Option<String>,
-                #[serde(default)]
-                artist: Option<String>,
-                #[serde(default)]
-                playlist: Option<String>,
-                #[serde(default)]
-                show: Option<String>,
-                #[serde(default)]
-                genre: Option<String>,
-                #[serde(default)]
-                year: Option<String>,
-                #[serde(default)]
-                episode: Option<String>,
-                #[serde(default)]
-                query: Option<String>,
-                #[serde(default)]
-                heard_text: String,
-            }
-            let args: PlaySpotifyArgs = serde_json::from_value(body)
-                .map_err(|err| AppError::validation(Some(tool.clone()), err.to_string()))?;
-            let q = crate::spotify::StructuredQuery {
-                track: args.track,
-                album: args.album,
-                artist: args.artist,
-                playlist: args.playlist,
-                show: args.show,
-                genre: args.genre,
-                year: args.year,
-                episode: args.episode,
-                query: args.query,
-            };
-            if q.is_empty() {
-                return Err(AppError::Validation {
-                    tool: Some(tool.clone()),
-                    message: "query is empty".to_string(),
-                });
-            }
+            let (q, heard_text) = spotify_query(&tool, body)?;
             // Construct a fresh skill instance — cheap (two Arc clones)
             // and avoids exposing the skill_router's internal slot.
             let skill = crate::skills::SpotifySkill::new(
@@ -220,10 +181,24 @@ pub(super) async fn post_tool(
             );
             let ctx = crate::skills::OrchestratorContext::new(state.clone());
             let outcome = skill
-                .play_spotify_handler(&ctx, q, &args.heard_text)
+                .play_spotify_handler(&ctx, q, &heard_text)
                 .await
                 .map_err(skill_failure_to_app_error)?;
             Ok(ok(Some("play_spotify"), outcome.result))
+        }
+        "search_spotify" => {
+            // play_spotify's search with nothing played: no skill, no
+            // context, no device lookup, no provider state.
+            let (q, _) = spotify_query(&tool, body)?;
+            let rungs = state
+                .spotify_client
+                .search_shortlists(&q)
+                .await
+                .map_err(|err| search_error(&tool, err))?;
+            Ok(ok(
+                Some("search_spotify"),
+                serde_json::json!({ "rungs": rungs }),
+            ))
         }
         // Unreachable while every HANDLED_TOOLS entry has an arm above (the
         // gate before this match already rejected everything else). Kept as a
@@ -234,5 +209,69 @@ pub(super) async fn post_tool(
             tool: Some(other.to_string()),
             message: format!("unknown MCP tool: {other}"),
         }),
+    }
+}
+
+/// The `play_spotify` / `search_spotify` arguments as a `StructuredQuery`
+/// plus `heard_text`; an empty query is a validation error.
+fn spotify_query(
+    tool: &str,
+    body: Value,
+) -> Result<(crate::spotify::StructuredQuery, String), AppError> {
+    #[derive(serde::Deserialize)]
+    struct SpotifyArgs {
+        #[serde(default)]
+        track: Option<String>,
+        #[serde(default)]
+        album: Option<String>,
+        #[serde(default)]
+        artist: Option<String>,
+        #[serde(default)]
+        playlist: Option<String>,
+        #[serde(default)]
+        show: Option<String>,
+        #[serde(default)]
+        genre: Option<String>,
+        #[serde(default)]
+        year: Option<String>,
+        #[serde(default)]
+        episode: Option<String>,
+        #[serde(default)]
+        query: Option<String>,
+        #[serde(default)]
+        heard_text: String,
+    }
+    let args: SpotifyArgs = serde_json::from_value(body)
+        .map_err(|err| AppError::validation(Some(tool.to_string()), err.to_string()))?;
+    let q = crate::spotify::StructuredQuery {
+        track: args.track,
+        album: args.album,
+        artist: args.artist,
+        playlist: args.playlist,
+        show: args.show,
+        genre: args.genre,
+        year: args.year,
+        episode: args.episode,
+        query: args.query,
+    };
+    if q.is_empty() {
+        return Err(AppError::validation(
+            Some(tool.to_string()),
+            "query is empty",
+        ));
+    }
+    Ok((q, args.heard_text))
+}
+
+/// A `search_spotify` failure as the envelope error `play_spotify` would
+/// give for the same cause.
+fn search_error(tool: &str, err: crate::spotify::SpotifyError) -> AppError {
+    use crate::spotify::SpotifyError as E;
+    let tool = Some(tool.to_string());
+    let message = err.to_string();
+    match err {
+        E::Degraded { .. } => AppError::SpotifyUnauthorised { tool, message },
+        E::Validation(_) => AppError::Validation { tool, message },
+        _ => AppError::SpotifyUnreachable { tool, message },
     }
 }

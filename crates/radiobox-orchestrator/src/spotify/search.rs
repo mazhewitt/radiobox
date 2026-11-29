@@ -165,7 +165,7 @@ impl SpotifyClient {
             return Err(SpotifyError::Validation("empty query".to_string()));
         }
 
-        let outcome = self.run_search(q, &query_str, types, "structured").await?;
+        let (outcome, _) = self.run_search(q, &query_str, types, "structured").await?;
         if !matches!(outcome, SearchOutcome::Empty) {
             return Ok(outcome);
         }
@@ -177,7 +177,10 @@ impl SpotifyClient {
             // playlist-only / freeform-query searches are already bare).
             return Ok(SearchOutcome::Empty);
         }
-        self.run_search(q, &freetext_query, types, "freetext").await
+        Ok(self
+            .run_search(q, &freetext_query, types, "freetext")
+            .await?
+            .0)
     }
 
     /// Execute a single search HTTP call against `query_str`/`types`,
@@ -191,7 +194,7 @@ impl SpotifyClient {
         query_str: &str,
         types: &'static str,
         rung: &'static str,
-    ) -> Result<SearchOutcome, SpotifyError> {
+    ) -> Result<(SearchOutcome, Vec<serde_json::Value>), SpotifyError> {
         let path = format!(
             "/v1/search?type={}&limit=5&q={}",
             types,
@@ -237,9 +240,9 @@ impl SpotifyClient {
             .map(|a| a.name.clone());
         let shortlist = shortlist(&parsed);
         let outcome = resolve_outcome(parsed, q);
-        log_shortlist(rung, query_str, shortlist, &outcome);
+        let shortlist = log_shortlist(rung, query_str, shortlist, &outcome);
         log_search_attempt(rung, query_str, types, &outcome, top_artist.as_deref());
-        Ok(outcome)
+        Ok((outcome, shortlist))
     }
 }
 

@@ -37,22 +37,28 @@ async fn mcp_tools_advertises_a_shared_tool_only_when_it_is_handled() {
     let served: Vec<Value> = serde_json::from_slice(&body).expect("tool schema JSON");
 
     let shared = radiobox_common::skill_prompts::default_intent_tools();
+    let mcp_only = radiobox_common::skill_prompts::mcp_only_tools();
     let handled = handled_tool_names();
 
-    // Served = the shared union filtered by the handled list, definitions
-    // untouched, union order kept.
+    // Served = the shared union, then the MCP-only diagnostics, filtered by
+    // the handled list, definitions untouched, order kept.
     let expected: Vec<Value> = shared
         .iter()
+        .chain(mcp_only.iter())
         .filter(|tool| handled.contains(&tool_name(tool)))
         .cloned()
         .collect();
     assert_eq!(served, expected);
 
-    // Every handled tool comes from the shared union (no MCP-only copy).
+    // Every handled tool comes from the shared module: the voice union or
+    // its MCP-only list, never a copy restated in the orchestrator. An
+    // MCP-only tool is never shipped to the voice model.
     for name in handled {
+        let in_union = shared.iter().any(|tool| tool_name(tool) == *name);
+        let in_mcp_only = mcp_only.iter().any(|tool| tool_name(tool) == *name);
         assert!(
-            shared.iter().any(|tool| tool_name(tool) == *name),
-            "handled tool `{name}` is not in the shared schema union"
+            in_union != in_mcp_only,
+            "handled tool `{name}` must be in exactly one of the shared union and mcp_only_tools"
         );
     }
 

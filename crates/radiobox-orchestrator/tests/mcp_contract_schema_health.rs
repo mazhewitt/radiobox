@@ -3,7 +3,7 @@
 mod mcp_contract_common;
 
 use axum::http::StatusCode;
-use radiobox_common::skill_prompts::default_intent_tools;
+use radiobox_common::skill_prompts::{default_intent_tools, mcp_only_tools};
 use serde_json::Value;
 
 use mcp_contract_common::{
@@ -34,8 +34,11 @@ async fn mcp_tools_schema_matches_common_source() {
     // byte-identical to the shared source — the endpoint may drop a tool, but
     // it may never rewrite one.
     let handled = radiobox_orchestrator::http::handled_tool_names();
+    // The MCP-only diagnostics (`search_spotify`) follow the union; they come
+    // from the same shared module and are never shipped to Gemma.
     let expected_tools: Vec<Value> = default_intent_tools()
         .into_iter()
+        .chain(mcp_only_tools())
         .filter(|tool| {
             tool["function"]["name"]
                 .as_str()

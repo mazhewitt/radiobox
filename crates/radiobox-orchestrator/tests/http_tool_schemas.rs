@@ -59,6 +59,9 @@ async fn get_tool_schemas_returns_contract_names() {
             // net) AND has a POST handler — see
             // `feedback_add_play_spotify_to_aggregator`.
             "play_spotify",
+            // MCP-only replay diagnostic (`mcp_only_tools`), served after
+            // the union and never shipped to the voice model.
+            "search_spotify",
         ]
     );
 }
@@ -429,9 +432,9 @@ fn served_tool<'a>(tools: &'a [Value], name: &str) -> &'a Value {
 
 // spec: mcp-tool-surface/get-mcp-tools-returns-exactly-the-handled-schemas
 #[tokio::test]
-async fn get_tool_schemas_returns_seven_openai_compat_definitions() {
+async fn get_tool_schemas_returns_eight_openai_compat_definitions() {
     let tools = served_tool_schemas().await;
-    assert_eq!(tools.len(), 7, "GET /mcp/tools must list seven tools: {tools:?}");
+    assert_eq!(tools.len(), 8, "GET /mcp/tools must list eight tools: {tools:?}");
 
     let mut names = Vec::new();
     for tool in &tools {
@@ -462,6 +465,7 @@ async fn get_tool_schemas_returns_seven_openai_compat_definitions() {
         "now_playing",
         "add_to_shopping_list",
         "play_spotify",
+        "search_spotify",
     ];
     expected.sort_unstable();
     assert_eq!(sorted, expected);

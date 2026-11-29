@@ -1,6 +1,6 @@
 # Log what Spotify search returned, not only what was picked
 
-Status: unit 1 landed 2026-11-29; remaining: unit 2 (search_spotify search-only tool) and the after-deploy replay — was: ready-for-agent
+Status: code landed 2026-11-29 (units 1 and 2), Pi deploy + human replay of the 37 November queries into probe-2026-11-29/ outstanding — was: unit 1 landed 2026-11-29; remaining: unit 2 (search_spotify search-only tool) and the after-deploy replay — was: ready-for-agent
 Priority: medium (small and inert; it is the data `20` waits for)
 Reported: 2026-11-29
 Reporter: claude (from the 2026-11-29 Spotify evidence pull for mazda)
@@ -57,3 +57,12 @@ Every Spotify search rung that returns at least one candidate now logs one `spot
 - Artist/playlist/show candidates carry `artists: []`; playlists and shows `popularity: null` (Spotify omits them).
 - Tests added: `tests/spotify_search_shortlist_log.rs::shortlist_logs_every_candidate_with_artists_and_one_pick`, `::empty_search_logs_no_shortlist`. Mutation: 2 mutations, all red. Gate: `make test-local` EXIT=0.
 - Deferred: unit 2 (`search_spotify` search-only tool) and the Pi replay.
+
+### 2026-11-29 (scratch-loop, opus-implementer + adversarial-critic) — unit 2 landed
+
+`search_spotify` is now a search-only tool on `/mcp/tools`: it runs the same extraction and both rungs and returns every rung's shortlist, never touching the player, provider state or device. It is MCP-only: never shipped to the voice model (`skill_prompts::mcp_only_tools()`).
+
+- Fixed both critic findings from the earlier attempt: the not-shipped-to-voice test now first asserts `mcp_only_tools()` contains `search_spotify` (fails to compile on a reverted tree); added the `speech-understanding` spec delta (MODIFIES 'Tool schema is the single source of truth', full requirement copied) and listed it in proposal.md; tasks.md 1.4 covers archive-time diff and promote of the two linked tests.
+- Tests added (tests/mcp_tool_surface_search_spotify.rs): `search_spotify_returns_every_rungs_shortlist_and_never_touches_the_player`, `search_spotify_with_empty_query_is_a_validation_error_with_no_api_call`, `search_spotify_when_unauthorised_returns_a_typed_error`, `search_spotify_is_not_shipped_to_the_voice_model`.
+- Mutation: 4 mutations inside the diff, all red. Gate: `make test-local` EXIT=0.
+- Outstanding: archive-time promote of the linked tests; human Pi deploy and replay of the 37 November queries into `probe-2026-11-29/`.
