@@ -1,9 +1,9 @@
 """Run from repo root: python3 -m unittest deploy._lib.tests.test_kev_ranker_orchestrator_env
 
 kev-ranker task 6.3: the orchestrator env carries the ranker backend for every
-group, and the RADIOBOX_KEV_* settings only where the backend is Kev. Today
-that is the dev VM; the Pi stays on Gemma until it reaches the Studio's Kev
-port, and the CI fixtures have no Kev at all.
+group, and the RADIOBOX_KEV_* settings only where the backend is Kev. That is
+the dev VM and, since the gateway let it reach the Studio's Kev port on
+2026-11-29, the Pi. The CI fixtures have no Kev at all.
 
 The render tests need jinja2 and PyYAML and skip without them (the gate's bare
 python3 has neither; Ansible's own interpreter has both). The text assertions
@@ -80,13 +80,20 @@ class RenderedOrchestratorEnvTests(unittest.TestCase):
         env = render_env("laptop_vms", {"RADIOBOX_VM_KEV_URL": "http://10.0.0.5:9009"})
         self.assertEqual(env["RADIOBOX_KEV_URL"], "http://10.0.0.5:9009")
 
-    def test_pi_and_ci_vms_stay_on_gemma_with_no_kev_lines(self):
-        for group in ("pi", "ci_vms"):
-            with self.subTest(group=group):
-                env = render_env(group)
-                self.assertEqual(env["RADIOBOX_RANKER_BACKEND"], "gemma")
-                for key in KEV_KEYS:
-                    self.assertNotIn(key, env)
+    def test_pi_renders_the_kev_backend_and_settings(self):
+        env = render_env("pi")
+        self.assertEqual(env["RADIOBOX_RANKER_BACKEND"], "kev")
+        self.assertEqual(env["RADIOBOX_KEV_URL"], "http://192.168.1.117:8009")
+        self.assertEqual(env["RADIOBOX_KEV_PLAY_AT"], "0.6")
+        self.assertEqual(env["RADIOBOX_KEV_ASK_AT"], "0.4")
+        self.assertEqual(env["RADIOBOX_KEV_TEMPERATURE"], "2.41")
+        self.assertEqual(env["RADIOBOX_KEV_TIMEOUT_MS"], "1000")
+
+    def test_ci_vms_stay_on_gemma_with_no_kev_lines(self):
+        env = render_env("ci_vms")
+        self.assertEqual(env["RADIOBOX_RANKER_BACKEND"], "gemma")
+        for key in KEV_KEYS:
+            self.assertNotIn(key, env)
 
 
 class KevEnvSourceTests(unittest.TestCase):
@@ -96,10 +103,10 @@ class KevEnvSourceTests(unittest.TestCase):
     def top(name: str, key: str) -> list[str]:
         return re.findall(rf"^{key}: (.+)$", (GROUP_VARS / name).read_text(), re.M)
 
-    def test_backend_defaults_to_gemma_and_only_laptop_vms_pick_kev(self):
+    def test_backend_defaults_to_gemma_and_the_pi_and_laptop_vms_pick_kev(self):
         self.assertEqual(self.top("all.yml", "radiobox_ranker_backend"), ['"gemma"'])
         self.assertEqual(self.top("laptop_vms.yml", "radiobox_ranker_backend"), ['"kev"'])
-        self.assertEqual(self.top("pi.yml", "radiobox_ranker_backend"), [])
+        self.assertEqual(self.top("pi.yml", "radiobox_ranker_backend"), ['"kev"'])
         self.assertEqual(self.top("ci_vms.yml", "radiobox_ranker_backend"), [])
 
     def test_temperature_and_port_have_one_source(self):
