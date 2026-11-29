@@ -1,6 +1,6 @@
 # Only a bare "next" or "skip" is recognised without the LLM; "next track" goes to the Spotify play skill
 
-Status: ready-for-human (escalated 2026-11-30, scratch-loop: two attempts failed) — was: ready-for-agent (re-queued 2026-11-30: the one attempt was complete and lost to a formatting slip, see Comments)
+Status: ready-for-agent (re-queued twice 2026-11-30; both losses were formatter runs, not the fix. Rule now: run no formatter at all, see the last comment)
 Priority: medium (do `01` first; this one makes skips faster and stops four known misroutes)
 Reported: 2026-11-29
 Reporter: mazda ("issues with … skipping tracks"); evidence pull and write-up by claude
@@ -103,3 +103,14 @@ follow-up, not part of this unit.
 ### 2026-11-30 (scratch-loop escalation)
 
 Two attempts failed. Implementer returned blocked: rustfmt run on playback_control/mod.rs also formats every child module, so the rule to rustfmt only the touched files still reformats unrelated files whenever a touched file is a module root. Restoring those files was denied. A human needs to restore them. (The loop has since reverted the working tree with `jj restore`; the tree is clean, so the item needs redoing with a formatting approach that does not touch child modules.)
+
+### 2026-11-30 (claude): the re-queue rule was wrong; corrected
+
+The rule I added above ("format only the files you touched with `rustfmt`") was the cause
+of the second loss: `rustfmt` on a module root (`playback_control/mod.rs`) also formats
+its child modules, and this tree is not rustfmt-clean, so about 12 unrelated files
+changed. The fix itself was again right (4 of 6 new tests red before it).
+
+**Rule for this ticket: run no formatter at all.** No `cargo fmt`, no `rustfmt`, in any
+form, including `--check`. No gate in `make test-local` checks formatting. Write new code
+in the style of the lines around it. If a command is denied, stop and report.
