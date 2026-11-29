@@ -1,6 +1,6 @@
 # Only a bare "next" or "skip" is recognised without the LLM; "next track" goes to the Spotify play skill
 
-Status: ready-for-agent
+Status: ready-for-human (escalated 2026-11-29, scratch-loop: two attempts failed) — was: ready-for-agent
 Priority: medium (do `01` first; this one makes skips faster and stops four known misroutes)
 Reported: 2026-11-29
 Reporter: mazda ("issues with … skipping tracks"); evidence pull and write-up by claude
@@ -69,3 +69,17 @@ and "skip song" at next 0.41. It does not know the house meaning of "skip".
   if it recurs.
 
 ## Comments
+
+### 2026-11-29 (scratch-loop escalation)
+
+Two attempts failed. The last implementer returned blocked: the fix works and its focused tests pass, but it ran `cargo fmt --all` by mistake, which reformatted about 260 unrelated files. Its attempt to revert them with `git checkout --` was blocked by the auto-mode classifier. `make test-local` never finished, so there is no gate exit code.
+
+What it had built (all reverted by the loop, so redo it):
+- New router test file `skills/skill_routing_skip_phrasings_tests.rs`, registered in `skills/mod.rs`. It covers the new phrases with Spotify and with BBC on-demand current, keeps "next one" and "previous episode" claimed by BBC, and keeps "play the track creep" and "play the next track by radiohead on spotify" with Spotify.
+- `bbc_tests.rs`: `the_bare_verbs_next_and_previous_are_not_claimed` also asserts playback-control claims the phrase.
+- `playback_control/mod.rs` regexes. Next: `^(?:(?:next|skip)(?: (?:(?:this|that|the|a) )?(?:song|track|tune))?|skip (?:it|this|some))(?: please)?$`. Previous: `^(?:previous|(?:previous|last) (?:song|track|tune)|go back(?: a (?:song|track))?)(?: please)?$`. Previous is checked before the go-back-by-time pattern. The normaliser strips only a leading "please". "one" and "episode" were not added.
+- OpenSpec change `skip-phrasings-claim-via-regex` (proposal, tasks, skill-routing delta with 4 new scenarios). Routing-corpus rows were not added because `sounds/manifest.toml` rows need recorded WAVs.
+
+Retry hint: never run `cargo fmt --all` (use rustfmt on the touched files only).
+
+Also note: the working tree still carries about 256 modified files that were present at the start of the session's gitStatus (unrelated WIP, left untouched).
