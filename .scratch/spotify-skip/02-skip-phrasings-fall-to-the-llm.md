@@ -1,6 +1,6 @@
 # Only a bare "next" or "skip" is recognised without the LLM; "next track" goes to the Spotify play skill
 
-Status: ready-for-human (escalated 2026-11-29, scratch-loop: two attempts failed) — was: ready-for-agent
+Status: ready-for-agent (re-queued 2026-11-30: the one attempt was complete and lost to a formatting slip, see Comments)
 Priority: medium (do `01` first; this one makes skips faster and stops four known misroutes)
 Reported: 2026-11-29
 Reporter: mazda ("issues with … skipping tracks"); evidence pull and write-up by claude
@@ -82,4 +82,20 @@ What it had built (all reverted by the loop, so redo it):
 
 Retry hint: never run `cargo fmt --all` (use rustfmt on the touched files only).
 
-Also note: the working tree still carries about 256 modified files that were present at the start of the session's gitStatus (unrelated WIP, left untouched).
+(Corrected 2026-11-30: an earlier line here said the tree still carried about 256 modified files. It does not; the loop reverted them and `jj status` is clean.)
+
+### 2026-11-30 (claude): re-queued
+
+The escalation above says "two attempts failed". The journal shows one attempt, and it was
+not a design failure: the tests were written, seen red, and made green (6 of 6, and 171 of
+171 in `playback_control`), and the OpenSpec change validated. It was lost only because
+`cargo fmt --all` reformatted unrelated files and the revert was denied. So this goes back
+to the loop unchanged, with one rule added: **do not run `cargo fmt` with `--all` or `-p`;
+format only the files you touched (`rustfmt --edition 2021 <file>`). If a command is
+denied, stop and report; do not try to revert anything.**
+
+One thing from the measurement in `.scratch/shopping-list-mishearing/01` bears on the "get
+track" row: a skip sentence in the recogniser prompt did **not** improve skip recognition
+(16 of 18 with and without) and made the recogniser write "hey jarvis, skip this song." on
+7 media clips. So "leave it to the recogniser" will not fix "get track"; that stays a
+follow-up, not part of this unit.

@@ -120,3 +120,13 @@ is a change to what the box does with family messages. Say if you want it.
 - Deleting or correcting a message already sent (see D1).
 
 ## Comments
+
+**2026-11-30 (claude): the "listen again" numbers above did not hold on the prod build.**
+"Where this sits" says step 1 recovers the item, 92 → 99 of 106. That was mlx-whisper.
+On the whisper.cpp build prod runs it is 94 → 97 (`03`, Comments), and the shopping
+prompt turned 6 non-shopping media clips into invented "add butter / eggs / salt" items.
+`03` is stopped by its own rule and waits for a decision. Adding shopping sentences to the
+main prompt gained 2 of 106 and is not recommended (`01`, Comments). So this check is now
+the main remaining lever rather than the second step, and if `03` is ever built, this
+check has to run after it: an invented "butter" is a known item and would pass straight
+through, which is a reason not to build `03` without a stronger guard.
