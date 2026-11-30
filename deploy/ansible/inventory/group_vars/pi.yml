@@ -87,6 +87,12 @@ radiobox_asr_url: "http://192.168.1.117:8645"
 # and redeploy.
 radiobox_ranker_backend: "kev"
 radiobox_kev_url: "http://192.168.1.117:{{ radiobox_kev_port }}"
+# shopping-item-check-ask-again: a spoken shopping item Kev doubts is not
+# sent; the box asks "I heard '<item>'. What should I add?". On for the Pi
+# since 2026-11-30 (Maz). Needs the Kev backend above; with Kev down items
+# are sent as before. Rollback: delete this line (all.yml defaults to off)
+# and redeploy.
+radiobox_shopping_item_check: "on"
 # Bumped from 500ms 2026-05-18 after live Pi observation: Whisper-base.en on
 # `radiobox_asr_timeout_ms` is NOT set here — it is a single shared value in
 # group_vars/all.yml (3000 ms), which carries the full history and the note
