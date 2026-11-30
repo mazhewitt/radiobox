@@ -1,6 +1,6 @@
 # "Skip song" moves Spotify to the next track and leaves it paused
 
-Status: code landed 2026-11-29, human Pi check (task 1.3, after deploy) outstanding — was: ready-for-agent
+Status: code landed 2026-11-29, deployed to the Pi 2026-11-30; the spoken check ("Hey Jarvis, skip song" while Spotify plays) is still owed
 Priority: high (no Spotify skip is known to have worked in 90 days of logs)
 Reported: 2026-11-29
 Reporter: mazda ("issues with … skipping tracks"); evidence pull and write-up by claude
@@ -82,3 +82,13 @@ A voice skip on Spotify now resumes playback. In `skip.rs` the SpotifyOk arm cal
 Four tests written first in new `skip_resume_tests.rs` (failed for the expected reason): next after wake pause resumes once; previous likewise; a skip superseded by a barge-in wake sends no resume; next after stop starts playback. Harness helpers in `seek_resume_tests.rs` made `pub(super)`.
 
 Spec delta in `openspec/changes/spotify-skip-resumes-playback/` (validates): ADDED spotify-playback requirement (3 scenarios), MODIFIED audio-duck-on-wake. New tests carry `// spec-pending (link on archive ...)` comments; on archive convert to `// spec:` tags and run `spec_trace.py apply`. Mutation test: 4 mutations, all red. `make test-local` exit 0. `make test-all` (Fusion VM leg) not run. Task 1.3 (Pi check after deploy) left open.
+
+**2026-11-30 (claude): deployed; the tool check was not conclusive.** Deployed at
+`c00de78f`. I played an artist through `/mcp/tools` and sent `next` and `previous`, but
+someone in the house said "Hey Jarvis, stop" at 06:41:15Z, one second after the play
+started (my Hard Fork check had just come out of the speaker). Both skips therefore ran
+on a stopped player and logged only `event=paused`, which is right after a stop and says
+nothing about the fix. I did not repeat it with people in the room. The tools endpoint
+also has no wake pause, so it cannot show the failing case anyway. The real check is
+spoken: with Spotify playing, "Hey Jarvis, skip song"; the log should show `paused`
+(wake), the skip, then `playing`.

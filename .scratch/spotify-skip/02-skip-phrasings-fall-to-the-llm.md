@@ -1,6 +1,6 @@
 # Only a bare "next" or "skip" is recognised without the LLM; "next track" goes to the Spotify play skill
 
-Status: done (implemented 2026-11-30) — was: ready-for-agent (re-queued twice 2026-11-30; both losses were formatter runs, not the fix. Rule now: run no formatter at all, see the last comment)
+Status: done (implemented 2026-11-30, deployed to the Pi 2026-11-30); spoken check owed together with `01`; "get track" and the routing-corpus rows stay open as follow-ups
 Priority: medium (do `01` first; this one makes skips faster and stops four known misroutes)
 Reported: 2026-11-29
 Reporter: mazda ("issues with … skipping tracks"); evidence pull and write-up by claude
@@ -124,3 +124,7 @@ Tests added in `skills/skill_routing_skip_phrasings_tests.rs`: skip_phrasings_ar
 Critic finding (fixed): the mixed phrase list could not tell Previous from Next. Now NEXT_PHRASES (9) and PREVIOUS_PHRASES (5), with phrases_with_action() pairing each to its expected action. Mutation: adding `|last (?:song|track|tune)` to the Next regex turned the BBC test red; original restored. 5 mutations inside the diff, all red.
 
 Gate: make test-local exit 0. No formatter run. Rebutted findings: none. Deferred: "get track" recogniser misheard form (follow-up, as in Fix 3); routing-corpus rows (need recorded WAVs).
+
+**2026-11-30 (claude): deployed to the Pi** at `c00de78f`, `make verify-pi` green. Not
+yet heard on a spoken turn; when one happens the routed line should show
+`skill="playback-control"` with `via: regex` for "skip song" / "next track".

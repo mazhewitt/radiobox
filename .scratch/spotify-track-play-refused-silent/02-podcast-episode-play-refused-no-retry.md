@@ -1,6 +1,6 @@
 # A Spotify podcast finds its latest episode, Spotify refuses the play, and nothing starts
 
-Status: code landed 2026-11-29, Pi live check (task 1.3) and spec archive outstanding — was: ready-for-agent (the code and tests; one live check on the Pi is owed afterwards, as it was for tracks)
+Status: done (implemented 2026-11-29, deployed and checked on the Pi 2026-11-30; spec change `spotify-episode-play-retry-as-show` not yet archived)
 Priority: medium (every podcast request in November failed: 3 turns, all Hard Fork)
 Reported: 2026-11-29
 Reporter: claude (from the 2026-11-29 Spotify evidence pull for mazda)
@@ -64,3 +64,12 @@ Tests: `spotify::playback::episode_fallback_tests` (retry plays; retry refused g
 Critic findings from the previous attempt both fixed: the formatting-only sweep (259 files) was restored, leaving 14 files in scope; the spec delta now carries a MODIFIED copy of the "Voice-initiated Spotify track, album, artist, and playlist playback" requirement with the `uris` sentence made consistent.
 
 Deferred: archive the change (tests carry `spec-pending` comments: turn into `// spec:` tags, `spec_trace.py apply`, `scan --gate`, diff openspec/specs/); Pi live check (task 1.3), human step. Nothing deployed.
+
+**2026-11-30 (claude): deployed and checked on the Pi.** `make update-pi` from the clean
+workspace at `c00de78f`, `make verify-pi` green. `play_spotify` with show "Hard Fork"
+through `/mcp/tools` at 06:40:59Z: the log shows `episode play returned 403 Restriction
+violated — retrying at once as its show with the episode as the offset`, then `episode
+play fallback to show context started`, then `librespot player event event=playing`
+1.8 s after the refusal. The tool returned `state: playing` with the latest episode. The
+refused call returned at once, so there is no 5 s wait to save by sending the show form
+first.

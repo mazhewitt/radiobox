@@ -1,6 +1,6 @@
 # Log what Spotify search returned, not only what was picked
 
-Status: code landed 2026-11-29 (units 1 and 2), Pi deploy + human replay of the 37 November queries into probe-2026-11-29/ outstanding — was: unit 1 landed 2026-11-29; remaining: unit 2 (search_spotify search-only tool) and the after-deploy replay — was: ready-for-agent
+Status: done (units 1 and 2 landed 2026-11-29, deployed 2026-11-30, November replay saved 2026-11-30)
 Priority: medium (small and inert; it is the data `20` waits for)
 Reported: 2026-11-29
 Reporter: claude (from the 2026-11-29 Spotify evidence pull for mazda)
@@ -66,3 +66,27 @@ Every Spotify search rung that returns at least one candidate now logs one `spot
 - Tests added (tests/mcp_tool_surface_search_spotify.rs): `search_spotify_returns_every_rungs_shortlist_and_never_touches_the_player`, `search_spotify_with_empty_query_is_a_validation_error_with_no_api_call`, `search_spotify_when_unauthorised_returns_a_typed_error`, `search_spotify_is_not_shipped_to_the_voice_model`.
 - Mutation: 4 mutations inside the diff, all red. Gate: `make test-local` EXIT=0.
 - Outstanding: archive-time promote of the linked tests; human Pi deploy and replay of the 37 November queries into `probe-2026-11-29/`.
+
+**2026-11-30 (claude): deployed, checked, and the November replay is saved.**
+
+- Deployed at `c00de78f`. `search_spotify` is listed on the Pi's `/mcp/tools`, returns the
+  shortlist per rung, and the `spotify search shortlist` log line appears for each rung.
+  The player was not touched by it.
+- Replay: `probe-2026-11-29/replay_november_queries.py` rebuilt the tool arguments from
+  the logged `q` and `types` (the logs never kept the extracted fields) and ran the 36
+  structured searches of November, 28 distinct, through the tool. Output:
+  `probe-2026-11-29/shortlists-replay-2026-11-30.jsonl` (288 shortlist items, each query
+  with the turns that made it, what was heard, and what was played on the day).
+- Where the day's structured search had a pick, the replay picks the same item, except
+  "red red wine" (album "Red Red Wine" now, "Red Red Wine (EDM)" then). One free-text
+  rung also differs ("red red wine ub40": "The Very Best Of" now, "The Best Of UB40
+  Volume I" then). So the shortlists are a fair stand-in for what the box saw, not an
+  exact copy.
+- **Popularity is empty on every one of the 288 items.** The field is parsed as optional
+  and the live search answer does not carry it. I did not look into why. `20` planned to
+  use popularity as a tie-break; it has no data to work with as things are.
+- Limits: a plain query searched as `artist,album,playlist` was replayed as `artist`
+  (a free `query` builds the same search); each search is of one kind, as today's code
+  does, so this does not yet show what "search all kinds together" would bring in. The
+  10 Spotify-intended requests that went to the BBC made no Spotify search and are not
+  in the set.

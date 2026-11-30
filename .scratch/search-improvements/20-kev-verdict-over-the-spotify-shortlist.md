@@ -1,6 +1,6 @@
 # Spotify: let Kev choose from the whole shortlist, with "none of these"
 
-Status: needs-info (waits for real shortlists from `19-log-the-spotify-shortlist.md`; the design below is a proposal to measure, not yet a decision)
+Status: ready-for-agent (the measurement in "To do" steps 1 and 2 only: the real shortlists are now saved; the design stays a proposal until Maz has seen the table)
 Priority: high once `19` has data
 Reported: 2026-11-29
 Reporter: mazda ("issues with choosing songs on spotify"); evidence pull, Kev probe and write-up by claude
@@ -100,3 +100,14 @@ nothing was tuned.
   observed ones.
 
 ## Comments
+
+**2026-11-30 (claude): the real shortlists exist.** `19` is deployed and November's 28
+distinct searches are saved in `probe-2026-11-29/shortlists-replay-2026-11-30.jsonl`
+(see `19`, Comments). Two things for the measurement:
+
+- Every item's popularity is empty in the live answers, so proposal step 5 (popularity
+  as a tie-break) has nothing to use. Measure without it and say what the split cases
+  ("red red wine", "night nurse") do.
+- The saved lists are one kind per search, as today's code searches. Step 1 of the
+  proposal (all kinds together) needs its own searches; `search_spotify` can make them
+  one kind at a time without touching the player, and the lists can be merged offline.
