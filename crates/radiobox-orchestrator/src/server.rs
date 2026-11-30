@@ -151,6 +151,9 @@ pub struct ServerState {
     /// apply IS the probe — one runs on every play) and read by `/health`.
     /// See [`crate::eq::A10State`].
     pub a10_state: Arc<crate::eq::A10State>,
+    /// The shopping item check's run-time state (known items, Kev, the held
+    /// item). See [`crate::skills::shopping_item_gate`].
+    pub shopping_item_gate: Arc<crate::skills::shopping_item_gate::ShoppingItemGate>,
 }
 
 /// Pure warm-up-lead-in decision (wake-speaker-warmup), factored out for unit
@@ -716,6 +719,10 @@ impl ServerState {
         let eq_config_for_state = config.subsystems.eq.clone();
         let warmup_lead_in_enabled = config.subsystems.warmup_lead_in_enabled;
         let warmup_skip_secs = config.subsystems.warmup_skip_secs;
+        let shopping_item_gate = crate::skills::shopping_item_gate::ShoppingItemGate::new(
+            &config.subsystems.shopping_item_check,
+            &config.subsystems.ranker,
+        );
 
         Ok(Arc::new(Self {
             config,
@@ -756,6 +763,7 @@ impl ServerState {
             a10_state: Arc::new(crate::eq::A10State::new(
                 eq_config_for_state.unreachable_plays,
             )),
+            shopping_item_gate: Arc::new(shopping_item_gate),
         }))
     }
 

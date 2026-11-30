@@ -19,6 +19,7 @@ use regex::Regex;
 use serde_json::Value;
 
 use super::scoped_extract::{classify_voice_error, scoped_extract};
+use super::shopping_item_gate::Gated;
 use super::OrchestratorContext;
 use crate::confirmation::dispatch_confirmation;
 use crate::http::{app_error_to_skill_failure, execute_add_to_shopping_list};
@@ -192,6 +193,34 @@ impl Skill<OrchestratorContext> for ShoppingListSkill {
     }
 }
 
+/// Most words a bare reply to the shopping item check's "What should I
+/// add?" may have and still be taken as the item. Longer is not an answer
+/// (the open mic hears the TV too).
+pub(crate) const MAX_ITEM_REPLY_WORDS: usize = 6;
+
+/// The reply to "What should I add?" when it is already a shopping add
+/// ("put cheddar on the shopping list", wake phrase and all): used as it is.
+pub(crate) fn item_reply_as_add(reply: &str) -> Option<ResolvedCommand> {
+    ShoppingListSkill::match_regex(&Utterance::text(reply))
+}
+
+/// A bare reply to "What should I add?" framed as
+/// "add <reply> to the shopping list", one trailing full stop off first.
+/// `None` when it is no item: no word in it (silence, punctuation only —
+/// never the item "") or more than [`MAX_ITEM_REPLY_WORDS`] words.
+pub(crate) fn item_reply_framed(reply: &str) -> Option<ResolvedCommand> {
+    if !reply.chars().any(char::is_alphanumeric)
+        || reply.split_whitespace().count() > MAX_ITEM_REPLY_WORDS
+    {
+        return None;
+    }
+    let bare = reply.trim();
+    let bare = bare.strip_suffix('.').unwrap_or(bare).trim();
+    ShoppingListSkill::match_regex(&Utterance::text(format!(
+        "add {bare} to the shopping list"
+    )))
+}
+
 /// Dispatch a pre-resolved shopping-list add. Exposed so `BbcSkill` can
 /// call it when the LLM returns `add_to_shopping_list` from open-vocab
 /// audio.
@@ -210,6 +239,14 @@ pub(crate) async fn dispatch_shopping_list(
         }
     };
 
+    // shopping-item-check-ask-again: a spoken item is checked first when the
+    // setting is on (`None` otherwise: exactly today's path).
+    let remember = match super::shopping_item_gate::before_send(ctx, &raw_item).await {
+        Some(Gated::Reply(outcome)) => return Ok(outcome),
+        Some(Gated::Send { remember }) => remember,
+        None => false,
+    };
+
     let mut result = execute_add_to_shopping_list(&ctx.state, &raw_item)
         .await
         .map_err(app_error_to_skill_failure)?;
@@ -220,6 +257,9 @@ pub(crate) async fn dispatch_shopping_list(
         .and_then(Value::as_str)
         .unwrap_or(raw_item.as_str())
         .to_string();
+    if remember {
+        ctx.state.shopping_item_gate.remember(&item).await;
+    }
     let confirmation = format!("added {item}");
     let tts = dispatch_confirmation(&ctx.state, &confirmation).await;
     if let Some(tts) = tts {
@@ -362,6 +402,59 @@ mod tests {
         assert!(matched_item("play radio 4").is_none());
         assert!(matched_item("what's playing").is_none());
         assert!(matched_item("add five minutes").is_none());
+    }
+
+    fn reply_request(reply: &str) -> Option<(String, String)> {
+        let resolved = item_reply_as_add(reply).or_else(|| item_reply_framed(reply))?;
+        match resolved.playable {
+            ResolvedPlayable::AddToShoppingList(item) => Some((item, resolved.heard_text)),
+            _ => None,
+        }
+    }
+
+    #[test]
+    fn a_bare_reply_is_framed_as_an_add_with_its_full_stop_off() {
+        assert_eq!(
+            reply_request("Cheddar."),
+            Some((
+                "Cheddar".to_string(),
+                "add Cheddar to the shopping list".to_string()
+            ))
+        );
+        assert_eq!(
+            reply_request(" oat milk "),
+            Some(("oat milk".to_string(), "add oat milk to the shopping list".to_string()))
+        );
+    }
+
+    #[test]
+    fn a_reply_the_regex_claims_is_used_as_it_is() {
+        assert_eq!(
+            reply_request("put cheddar on the shopping list."),
+            Some((
+                "cheddar".to_string(),
+                "put cheddar on the shopping list.".to_string()
+            ))
+        );
+    }
+
+    #[test]
+    fn a_bare_reply_of_more_than_six_words_is_not_an_item() {
+        assert_eq!(
+            reply_request("two tins of chopped plum tomatoes."),
+            Some((
+                "two tins of chopped plum tomatoes".to_string(),
+                "add two tins of chopped plum tomatoes to the shopping list".to_string()
+            ))
+        );
+        assert_eq!(reply_request("and now the news at six o'clock with sarah."), None);
+    }
+
+    #[test]
+    fn a_reply_with_no_word_is_no_answer() {
+        for reply in ["", "   ", ".", "...", "…", "?!"] {
+            assert_eq!(reply_request(reply), None, "{reply:?}");
+        }
     }
 
     #[test]

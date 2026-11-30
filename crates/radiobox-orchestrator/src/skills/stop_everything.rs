@@ -96,6 +96,7 @@ pub(crate) async fn dispatch_stop_everything(
     resolved: &ResolvedCommand,
     via: IntentVia,
 ) -> Result<SkillOutcome, SkillFailure> {
+    super::shopping_item_gate::spoken_stop(ctx);
     // voice-timers §8.2 — emergency disable.
     if !ctx.state.config.timers_enabled {
         return Ok(SkillOutcome {

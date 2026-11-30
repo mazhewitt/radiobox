@@ -119,7 +119,7 @@ impl Skill<OrchestratorContext> for ControlLightsSkill {
 
     async fn claim(&self, _ctx: &OrchestratorContext, utt: &Utterance) -> Option<Claim> {
         let _matched = match_intent(&self.runtime, &utt.text)?;
-        Some(Claim::empty().with_diagnostic("lights-regex"))
+        Some(Claim::empty().with_diagnostic("lights-regex").model_free())
     }
 
     async fn dispatch(

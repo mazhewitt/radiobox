@@ -100,7 +100,7 @@ impl Skill<OrchestratorContext> for WasteCollectionSkill {
     /// stream-less "next collection" shape).
     async fn claim(&self, _ctx: &OrchestratorContext, utt: &Utterance) -> Option<Claim> {
         let _intent = parse_intent(&utt.text)?;
-        Some(Claim::empty().with_diagnostic("waste-collection"))
+        Some(Claim::empty().with_diagnostic("waste-collection").model_free())
     }
 
     /// Three dispatch paths:

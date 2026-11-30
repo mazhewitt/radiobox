@@ -41,6 +41,10 @@ Volume=/var/lib/radiobox/reclaim:/var/lib/radiobox/reclaim:Z
 # file is absent the orchestrator boots without lighting capability.
 Volume=/var/lib/radiobox/lights.yaml:/var/lib/radiobox/lights.yaml:ro,Z
 Volume=/var/lib/radiobox/hue:/var/lib/radiobox/hue:Z
+# shopping-item-check-ask-again: the known shopping items state file
+# (RADIOBOX_SHOPPING_KNOWN_ITEMS_PATH). Read-write: the orchestrator appends
+# each item it learns. A missing or unwritable file is the compiled-in seed.
+Volume=/var/lib/radiobox/shopping:/var/lib/radiobox/shopping:Z
 # whatsapp-bridge-stability/03: host state dir holding the `unpaired`
 # sentinel maintained by radiobox-whatsapp-paired-check.sh. Read-only — the
 # orchestrator only checks for the file to pick "WhatsApp is logged out and

@@ -2,10 +2,9 @@
 //! (.scratch/shopping-list-mishearing/02, openspec change
 //! `shopping-item-check-ask-again`, unit A).
 //!
-//! Building blocks only: the settings, the item normaliser, the never-list,
-//! the known-items store and [`check`]. Nothing calls them yet; unit B wires
-//! them into the shopping skill and the follow-up window, which is why the
-//! public items below carry `#[allow(dead_code)]`.
+//! Building blocks: the settings, the item normaliser, the never-list, the
+//! known-items store and [`check`]. `skills::shopping_item_gate` (unit B)
+//! wires them into the shopping skill and the follow-up window.
 //!
 //! The order of [`check`] is the decision record's: known → never → Kev
 //! (at or above the hold threshold is ok, below is held) → Kev error or
@@ -23,6 +22,10 @@ use crate::config::subsystems::EnvLookup;
 /// `RADIOBOX_SHOPPING_ITEM_HOLD_BELOW` when unset or invalid.
 pub const DEFAULT_HOLD_BELOW: f64 = 0.5;
 
+/// `RADIOBOX_SHOPPING_KNOWN_ITEMS_PATH` when unset or blank: the state file
+/// in the orchestrator's `/var/lib/radiobox/shopping` bind mount.
+pub const DEFAULT_KNOWN_ITEMS_PATH: &str = "/var/lib/radiobox/shopping/known-items.txt";
+
 /// The item-check settings, read once at boot into `SubsystemConfig`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ShoppingItemCheckSettings {
@@ -31,6 +34,8 @@ pub struct ShoppingItemCheckSettings {
     /// `RADIOBOX_SHOPPING_ITEM_HOLD_BELOW`: Kev's p(real item) below this is
     /// held. Default 0.5.
     pub hold_below: f64,
+    /// `RADIOBOX_SHOPPING_KNOWN_ITEMS_PATH`: the known-items state file.
+    pub known_items_path: PathBuf,
 }
 
 impl Default for ShoppingItemCheckSettings {
@@ -38,6 +43,7 @@ impl Default for ShoppingItemCheckSettings {
         Self {
             enabled: false,
             hold_below: DEFAULT_HOLD_BELOW,
+            known_items_path: PathBuf::from(DEFAULT_KNOWN_ITEMS_PATH),
         }
     }
 }
@@ -68,15 +74,19 @@ impl ShoppingItemCheckSettings {
                 DEFAULT_HOLD_BELOW
             }
         };
+        let known_items_path = get("RADIOBOX_SHOPPING_KNOWN_ITEMS_PATH")
+            .map(|v| v.trim().to_string())
+            .filter(|v| !v.is_empty())
+            .unwrap_or_else(|| DEFAULT_KNOWN_ITEMS_PATH.to_string());
         Self {
             enabled,
             hold_below,
+            known_items_path: PathBuf::from(known_items_path),
         }
     }
 }
 
 /// Trimmed, lower-cased, one trailing full stop off.
-#[allow(dead_code)] // called by unit B (the skill wiring)
 pub fn normalise(item: &str) -> String {
     let lower = item.trim().to_lowercase();
     match lower.strip_suffix('.') {
@@ -92,7 +102,6 @@ const NEVER_CONTAINS: &[&str] = &["shopping list", "to the show"];
 
 /// A pronoun or filler alone, a single character, or an item holding
 /// "shopping list" / "to the show". `item` is normalised first.
-#[allow(dead_code)] // called by unit B (the skill wiring)
 pub fn is_never(item: &str) -> bool {
     let item = normalise(item);
     NEVER_ALONE.contains(&item.as_str())
@@ -111,7 +120,6 @@ pub struct KnownItems {
     items: HashSet<String>,
 }
 
-#[allow(dead_code)] // called by unit B (the skill wiring)
 impl KnownItems {
     /// The seed plus whatever `path` holds (one item per line).
     pub fn load(path: impl Into<PathBuf>) -> Self {
@@ -137,14 +145,21 @@ impl KnownItems {
     /// already known. A write failure is logged; the item is still known for
     /// this run.
     pub fn add(&mut self, item: &str) {
-        let item = normalise(item);
-        if item.is_empty() || !self.items.insert(item.clone()) {
+        let Some(item) = self.insert(item) else {
             return;
-        }
+        };
         if let Err(err) = append_line(&self.path, &item) {
             tracing::warn!(path = %self.path.display(), error = %err,
                 "could not save a known shopping item");
         }
+    }
+
+    /// Know `item` (normalised) for this run without saving it: the
+    /// normalised item when it is new, for the caller to save
+    /// ([`append_line`]) off the async runtime.
+    pub fn insert(&mut self, item: &str) -> Option<String> {
+        let item = normalise(item);
+        (!item.is_empty() && self.items.insert(item.clone())).then_some(item)
     }
 
     pub fn path(&self) -> &Path {
@@ -156,17 +171,18 @@ fn lines(text: &str) -> impl Iterator<Item = String> + '_ {
     text.lines().map(normalise).filter(|l| !l.is_empty())
 }
 
-fn append_line(path: &Path, item: &str) -> std::io::Result<()> {
+/// Append one item line to the state file (blocking IO).
+pub fn append_line(path: &Path, item: &str) -> std::io::Result<()> {
     let mut f = std::fs::OpenOptions::new()
         .create(true)
         .append(true)
         .open(path)?;
-    writeln!(f, "{item}")
+    // One write per line, so concurrent appends never split a line.
+    f.write_all(format!("{item}\n").as_bytes())
 }
 
 /// What the check concluded about one heard item.
 #[derive(Debug, Clone, Copy, PartialEq)]
-#[allow(dead_code)] // built and read by unit B (the skill wiring)
 pub enum ItemCheck {
     /// In the known-items store: send.
     Known,
@@ -181,8 +197,15 @@ pub enum ItemCheck {
 }
 
 impl ItemCheck {
+    /// Kev's p(real item), when Kev answered (the `item_p` log value).
+    pub fn p(&self) -> Option<f64> {
+        match self {
+            ItemCheck::KevOk(p) | ItemCheck::KevHeld(p) => Some(*p),
+            _ => None,
+        }
+    }
+
     /// The `item_check` log value.
-    #[allow(dead_code)] // logged by unit B (the skill wiring)
     pub fn as_str(&self) -> &'static str {
         match self {
             ItemCheck::Known => "known",
@@ -207,7 +230,6 @@ impl ItemJudge for KevRanker {
 }
 
 /// Check `item` in order: known → never → Kev. Known and never ask no one.
-#[allow(dead_code)] // called by unit B (the skill wiring)
 pub async fn check<J: ItemJudge>(
     item: &str,
     known: &KnownItems,
@@ -292,9 +314,17 @@ mod tests {
             settings(&[]),
             ShoppingItemCheckSettings {
                 enabled: false,
-                hold_below: 0.5
+                hold_below: 0.5,
+                known_items_path: PathBuf::from("/var/lib/radiobox/shopping/known-items.txt"),
             }
         );
+    }
+
+    #[test]
+    fn the_known_items_path_is_read_and_blank_is_the_default() {
+        let path = |v| settings(&[("RADIOBOX_SHOPPING_KNOWN_ITEMS_PATH", v)]).known_items_path;
+        assert_eq!(path(" /tmp/known.txt "), PathBuf::from("/tmp/known.txt"));
+        assert_eq!(path(""), PathBuf::from(DEFAULT_KNOWN_ITEMS_PATH));
     }
 
     #[test]

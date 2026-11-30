@@ -15,7 +15,7 @@ Spoken shopping adds are sent to the family WhatsApp group exactly as the recogn
 
 ### Modified Capabilities
 - `shopping-list-write`: the check, the ask-again window, the no-answer send (deltas in unit B).
-- `continued-conversation`: only if the new window kind needs a delta (unit B decides).
+- `continued-conversation`: the new `ShoppingItem` window — its reply bypasses the decider and the picker, stop and dismissal still close it, it takes a late reply for a short grace, and it is exempt from the one-hop cap (unit B).
 
 ## Impact
 

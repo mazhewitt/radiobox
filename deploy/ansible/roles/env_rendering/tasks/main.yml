@@ -583,6 +583,18 @@
     group: root
     mode: "0750"
 
+# shopping-item-check-ask-again: state directory for the known shopping items
+# file, bind-mounted read-write into the orchestrator. Rootful podman won't
+# create a missing bind-mount source, so it must exist before start. Ungated:
+# the mount is unconditional. Same owner/mode as the Hue state directory.
+- name: shopping-item-check — ensure shopping state directory exists
+  ansible.builtin.file:
+    path: "{{ radiobox_lib_dir }}/shopping"
+    state: directory
+    owner: root
+    group: root
+    mode: "0750"
+
 # control-lights-v2: provision the Hue app_key from the SOPS-encrypted
 # inventory when present, so a Pi reinstall / first deploy brings Hue
 # control up with no manual `make pair-hue` scp. The encrypted values

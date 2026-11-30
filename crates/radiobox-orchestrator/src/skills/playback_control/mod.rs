@@ -349,6 +349,9 @@ pub(crate) async fn dispatch_playback(
     resolved: &ResolvedCommand,
     via: IntentVia,
 ) -> Result<SkillOutcome, SkillFailure> {
+    if matches!(resolved.playable, ResolvedPlayable::Playback(PlaybackAction::Stop)) {
+        crate::skills::shopping_item_gate::spoken_stop(ctx);
+    }
     if let Some(outcome) = chime_override_for_stop(ctx, resolved).await {
         return Ok(outcome);
     }

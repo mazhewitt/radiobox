@@ -70,7 +70,7 @@ impl Skill<OrchestratorContext> for CourtesySkill {
 
     async fn claim(&self, _ctx: &OrchestratorContext, utt: &Utterance) -> Option<Claim> {
         if is_courtesy_phrase(&utt.text) {
-            Some(Claim::empty())
+            Some(Claim::empty().model_free())
         } else {
             None
         }

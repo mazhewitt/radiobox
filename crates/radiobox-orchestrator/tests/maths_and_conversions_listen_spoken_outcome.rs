@@ -434,6 +434,7 @@ async fn scoped_maths_fallback_request_carries_only_calculate_and_convert_tools(
         diagnostic: None,
         stored_result: None,
         stored_resolved: None,
+        model_free: false,
     };
     let _ = skill.dispatch(&ctx, &utt, claim).await;
 

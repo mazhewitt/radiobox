@@ -45,6 +45,7 @@ pub mod registry;
 mod scoped_extract;
 pub mod shared;
 pub mod shopping_item_check;
+pub mod shopping_item_gate;
 pub mod shopping_list;
 pub mod spotify;
 pub mod stop_everything;
@@ -251,6 +252,11 @@ pub struct OrchestratorContext {
     /// `episode-<programme>-<pid>`) reads its machine handle from here.
     /// `None` on every wake turn and for skills that don't mint such ids.
     pub follow_up_candidate_id: Option<String>,
+    /// True only when this dispatch is the reply to the shopping item check's
+    /// "What should I add?" (a `ShoppingItem` window): the item's second
+    /// attempt, checked again but never asked about. Not implied by
+    /// `is_follow_up` — a continuation-joined add is still a first attempt.
+    pub shopping_item_reply: bool,
 }
 
 impl OrchestratorContext {
@@ -261,6 +267,7 @@ impl OrchestratorContext {
             wa_reply_to: None,
             is_follow_up: false,
             follow_up_candidate_id: None,
+            shopping_item_reply: false,
         }
     }
 
@@ -271,6 +278,7 @@ impl OrchestratorContext {
             wa_reply_to: None,
             is_follow_up: false,
             follow_up_candidate_id: None,
+            shopping_item_reply: false,
         }
     }
 
@@ -281,6 +289,7 @@ impl OrchestratorContext {
             wa_reply_to: Some(target),
             is_follow_up: false,
             follow_up_candidate_id: None,
+            shopping_item_reply: false,
         }
     }
 }
@@ -671,9 +680,37 @@ impl SkillRouter {
         skill_id: &str,
         utt: Utterance,
     ) -> Option<RouteResult> {
+        let claim = radiobox_voice::skill::Claim::empty();
+        self.dispatch_claimed(ctx, skill_id, utt, claim).await
+    }
+
+    /// Phase 1 only, WITHOUT dispatching: the first skill whose deterministic
+    /// `claim` takes `utt` (no picker, no classifier, no LLM), with its claim
+    /// for [`Self::dispatch_claimed`]. The shopping item question uses it to
+    /// tell a real command spoken into its window from the item.
+    pub async fn claim_only(
+        &self,
+        ctx: &OrchestratorContext,
+        utt: &Utterance,
+    ) -> Option<(&'static str, radiobox_voice::skill::Claim)> {
+        for skill in &self.skills {
+            if let Some(claim) = skill.claim(ctx, utt).await {
+                return Some((skill.id(), claim));
+            }
+        }
+        None
+    }
+
+    /// [`Self::dispatch_to_skill`] with the skill's own claim.
+    pub async fn dispatch_claimed(
+        &self,
+        ctx: &OrchestratorContext,
+        skill_id: &str,
+        utt: Utterance,
+        claim: radiobox_voice::skill::Claim,
+    ) -> Option<RouteResult> {
         let started_at = Instant::now();
         let skill = self.skill_by_id(skill_id)?;
-        let claim = radiobox_voice::skill::Claim::empty();
         let result = skill.dispatch(ctx, &utt, claim).await;
         let resolved_id = attributed_id(&result, skill.id());
         // The skill was pre-chosen (the follow-up `answer{id}` already named

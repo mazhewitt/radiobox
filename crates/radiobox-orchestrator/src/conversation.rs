@@ -571,6 +571,7 @@ impl Conversation {
         debug_assert!(
             clarification.kind.is_open()
                 || clarification.kind == ClarificationKind::Continuation
+                || clarification.kind == ClarificationKind::ShoppingItem
                 || !clarification.candidates.is_empty(),
             "a closed clarification ({:?}) must carry candidates",
             clarification.kind

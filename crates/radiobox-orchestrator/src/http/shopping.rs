@@ -19,6 +19,22 @@ pub async fn execute_add_to_shopping_list(
         message: "item is empty after normalization".to_string(),
     })?;
 
+    send_normalized(state, normalized).await
+}
+
+/// Send a held shopping item nobody confirmed (openspec change
+/// `shopping-item-check-ask-again`). `normalized` is the item exactly as a
+/// normal send would have composed it (`normalize_item`); a question mark is
+/// appended. A new message, never an edit of an earlier one.
+pub async fn send_shopping_item_unconfirmed(
+    state: &Arc<ServerState>,
+    normalized: &str,
+) -> Result<Value, AppError> {
+    send_normalized(state, format!("{normalized}?")).await
+}
+
+/// Validate the configured group JID and POST `normalized` to the bridge.
+async fn send_normalized(state: &Arc<ServerState>, normalized: String) -> Result<Value, AppError> {
     let jid = state.config.shopping_list_group_jid.as_str();
     if jid.is_empty() {
         return Err(AppError::Validation {

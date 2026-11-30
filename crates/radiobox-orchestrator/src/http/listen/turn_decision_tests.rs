@@ -346,6 +346,23 @@ fn ok_plan_table() {
     }
 }
 
+// spec-pending (link on archive of shopping-item-check-ask-again): continued-conversation/the-shopping-item-question-may-follow-a-follow-up-turn
+#[test]
+fn only_the_shopping_item_question_is_exempt_from_the_one_hop_cap() {
+    use super::turn_decision::one_hop_capped;
+    use crate::conversation::ClarificationKind as K;
+    // A follow-up turn's own window is capped...
+    for kind in [K::WhichStation, K::WhichProgramme, K::PickFrom, K::RepeatThat, K::Continuation] {
+        assert!(one_hop_capped(true, Some(kind)), "{kind:?}");
+    }
+    // ...except the shopping item question: its reply never asks again.
+    assert!(!one_hop_capped(true, Some(K::ShoppingItem)));
+    // An original turn is never capped.
+    assert!(!one_hop_capped(false, Some(K::PickFrom)));
+    assert!(!one_hop_capped(false, None));
+    assert!(one_hop_capped(true, None));
+}
+
 #[test]
 fn no_route_message_table() {
     let cases = [

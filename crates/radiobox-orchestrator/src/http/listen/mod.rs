@@ -48,8 +48,8 @@ use self::follow_up::{resolve_follow_up, FollowUpFlow};
 use self::ingest::{parse_listen_multipart, ListenFields};
 use self::turn_decision::{
     decide_no_route_response, decide_non_speech, decide_ok_plan, decide_strip, is_no_route_message,
-    should_reprompt, turn_ending, EndListen, NoRouteResponse, NonSpeechDecision, OkSpeech,
-    StripDecision, TurnEndingKind, INVENTED_TRANSCRIPT_DISCARDED,
+    one_hop_capped, should_reprompt, turn_ending, EndListen, NoRouteResponse, NonSpeechDecision,
+    OkSpeech, StripDecision, TurnEndingKind, INVENTED_TRANSCRIPT_DISCARDED,
 };
 
 /// Short-circuits a turn whose ASR transcript carries no dispatchable
@@ -597,7 +597,10 @@ pub(super) async fn post_listen(
                 // mistaken for a clean command turn. The only Ok-branch
                 // outcome attr — every other success stays unstamped.
                 let plan = decide_ok_plan(
-                    is_follow_up_turn,
+                    one_hop_capped(
+                        is_follow_up_turn,
+                        outcome.follow_up.as_ref().map(|fu| fu.clarification.kind),
+                    ),
                     outcome.follow_up.is_some(),
                     outcome.confirmation.is_some(),
                     outcome.tool.as_deref() == Some(crate::skills::courtesy::COURTESY_TOOL),
@@ -672,7 +675,10 @@ pub(super) async fn post_listen(
                 // gets the duration and localizes its own (cross-clock-safe).
                 if opening_window {
                     let fu = follow_up.expect("opening_window ⇒ Some");
-                    let deadline = Instant::now() + Duration::from_millis(fu.window_ms);
+                    let kind = fu.clarification.kind;
+                    let deadline = Instant::now()
+                        + Duration::from_millis(fu.window_ms)
+                        + crate::skills::shopping_item_gate::late_reply_grace(&state, kind);
                     // Epoch-gated: a barge-in that advanced the live epoch
                     // while this turn was resolving supersedes it — the window
                     // is dropped and the satellite is NOT told to re-arm.
@@ -682,6 +688,14 @@ pub(super) async fn post_listen(
                         .await;
                     if opened {
                         attach_follow_up_signal(&mut result_value, fu.window_ms);
+                    }
+                    // The shopping item question: nobody answering is timed from
+                    // now, for THIS turn's held item (opened or superseded).
+                    if kind == crate::conversation::ClarificationKind::ShoppingItem {
+                        crate::skills::shopping_item_gate::spawn_no_answer_send(
+                            state.clone(),
+                            turn_id,
+                        );
                     }
                 }
                 // The answer has now dispatched (under the promoted epoch if a

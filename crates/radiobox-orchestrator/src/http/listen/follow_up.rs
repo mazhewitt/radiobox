@@ -99,6 +99,19 @@ pub(super) async fn resolve_follow_up(
         )
         .await;
     }
+    if pending.kind == ClarificationKind::ShoppingItem {
+        return resolve_shopping_item_reply(
+            state,
+            ctx,
+            utterance_text,
+            &pending,
+            deadline,
+            listen_token,
+            turn_epoch,
+            recv_span,
+        )
+        .await;
+    }
     let pre = crate::follow_up::precheck_in_window(&pending, utterance_text);
     let decider = crate::follow_up::GemmaDecider {
         voice_config: (*state.voice_config).clone(),
@@ -334,6 +347,124 @@ async fn resolve_continuation(
         recv_span,
         joined: Some(joined),
     }
+}
+
+/// A reply to the shopping item check's "I heard '<item>'. What should I
+/// add?" (openspec change `shopping-item-check-ask-again`). It never reaches
+/// the follow-up decider, the picker or any LLM. The mic is open without a
+/// wake word, so the reply is read in a fixed order:
+///
+/// 1. stop / dismissal close the window and drop the held item; a courtesy
+///    phrase closes it but is no answer (the held item stays for the
+///    no-answer send);
+/// 2. no word in it: no answer, the window keeps listening;
+/// 3. already a shopping add (the shopping regex): the item, second attempt;
+/// 4. another skill's claim takes it AND is resolved without a model
+///    (`Claim::resolved_without_model`): a command, run as a new turn; the
+///    held item stays for the no-answer send. A keyword-only claim is not;
+/// 5. more than six words: not an answer, the window keeps listening;
+/// 6. otherwise "add <reply> to the shopping list": the item, second attempt.
+#[allow(clippy::too_many_arguments)]
+async fn resolve_shopping_item_reply(
+    state: &Arc<ServerState>,
+    ctx: &crate::skills::OrchestratorContext,
+    utterance_text: &str,
+    pending: &Clarification,
+    deadline: Instant,
+    listen_token: Option<u64>,
+    turn_epoch: &mut u64,
+    mut recv_span: SpanGuard,
+) -> FollowUpFlow {
+    use crate::follow_up::{FollowUpAction, PreCheck};
+    use crate::skills::shopping_list::{item_reply_as_add, item_reply_framed};
+    recv_span.set_attr("source", "follow_up".to_string());
+    recv_span.set_attr("pending_kind", pending.kind.as_str());
+    let close = match crate::follow_up::precheck(utterance_text) {
+        PreCheck::Stop => Some(FollowUpAction::Stop),
+        PreCheck::Dismissal => Some(FollowUpAction::Dismiss),
+        PreCheck::Courtesy => Some(FollowUpAction::Courtesy),
+        _ => None,
+    };
+    if let Some(action) = close {
+        if action != FollowUpAction::Courtesy {
+            state.shopping_item_gate.take_held();
+        }
+        recv_span.set_attr(
+            "follow_up_action",
+            follow_up_action_label(&action).to_string(),
+        );
+        return close_window(state, &action, listen_token, recv_span).await;
+    }
+    let utt = radiobox_voice::Utterance::text(utterance_text);
+    let mut ctx_fu = ctx.clone();
+    ctx_fu.is_follow_up = true;
+    let item = match item_reply_as_add(utterance_text) {
+        Some(resolved) => Some(resolved),
+        None if !utterance_text.chars().any(char::is_alphanumeric) => None,
+        // Only a claim fully resolved without a model is a command here: a
+        // bare keyword claim ("... on BBC iPlayer") would hand open-mic
+        // speech to a model, so it falls through to the word cap.
+        None => match state.skill_router.claim_only(&ctx_fu, &utt).await {
+            Some((skill, claim)) if claim.resolved_without_model() => {
+                recv_span.set_attr("follow_up_action", "run_command".to_string());
+                begin_reply_turn(state, utterance_text, turn_epoch, &mut recv_span).await;
+                let route = state
+                    .skill_router
+                    .dispatch_claimed(&ctx_fu, skill, utt, claim)
+                    .await
+                    .expect("a skill that claimed is registered");
+                return FollowUpFlow::Run {
+                    route,
+                    recv_span,
+                    joined: None,
+                };
+            }
+            _ => item_reply_framed(utterance_text),
+        },
+    };
+    let Some(resolved) = item else {
+        return FollowUpFlow::Respond(
+            follow_up_keep_listening(state, deadline, listen_token, recv_span).await,
+        );
+    };
+    // The answer is taken: the pending no-answer send must not also fire.
+    state.shopping_item_gate.take_held();
+    recv_span.set_attr("follow_up_action", "run_answer".to_string());
+    begin_reply_turn(state, &resolved.heard_text, turn_epoch, &mut recv_span).await;
+    ctx_fu.shopping_item_reply = true;
+    let result = crate::skills::shopping_list::dispatch_shopping_list(
+        &ctx_fu,
+        &resolved,
+        radiobox_voice::IntentVia::Regex,
+    )
+    .await;
+    FollowUpFlow::Run {
+        route: crate::skills::RouteResult {
+            skill_id: "shopping-list",
+            result,
+            route_path: crate::skills::RoutePath::Claimed,
+            picker_pick: None,
+            picker_invalid_response: false,
+            picker_kind: None,
+        },
+        recv_span,
+        joined: None,
+    }
+}
+
+/// A resolved reply runs as a new same-session turn: close the window, bump
+/// the epoch (written back to `turn_epoch` and the span), echo `resolving`.
+async fn begin_reply_turn(
+    state: &Arc<ServerState>,
+    utterance: &str,
+    turn_epoch: &mut u64,
+    recv_span: &mut SpanGuard,
+) {
+    let new_epoch = state.conversation.begin_follow_up_turn().await;
+    crate::conversation::set_turn_epoch(new_epoch);
+    *turn_epoch = new_epoch;
+    recv_span.set_attr("epoch", new_epoch as i64);
+    state.conversation.begin_resolving(utterance, new_epoch).await;
 }
 
 /// Rule 2 (`.scratch/bbc-resume-after-pause/03`): a follow-up reply the box

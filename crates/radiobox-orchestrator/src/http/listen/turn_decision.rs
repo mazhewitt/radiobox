@@ -267,6 +267,19 @@ pub(super) fn decide_ok_plan(
     }
 }
 
+/// Whether the one-hop cap (3.6) suppresses the window this outcome asks for.
+/// A follow-up turn opens no further window — except the shopping item
+/// question (`shopping-item-check-ask-again`): its reply never asks again, so
+/// the chain stays bounded, and a shopping add that itself arrived through a
+/// window (a continuation join, a picker-routed reply) is still a first
+/// attempt that must be able to ask.
+pub(super) fn one_hop_capped(
+    is_follow_up_turn: bool,
+    kind: Option<crate::conversation::ClarificationKind>,
+) -> bool {
+    is_follow_up_turn && kind != Some(crate::conversation::ClarificationKind::ShoppingItem)
+}
+
 /// No-route = the LLM aggregator picked no tool (its failure message carries
 /// the "did not pick any tool" marker, case-insensitive).
 pub(super) fn is_no_route_message(message: &str) -> bool {

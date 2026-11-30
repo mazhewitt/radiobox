@@ -108,11 +108,21 @@ pub enum ClarificationKind {
     /// never through the follow-up decider (it is joined text, not an
     /// answer). No candidates, no spoken prompt (the cue is the boop).
     Continuation,
+    /// "I heard '<item>'. What should I add?" — the shopping item check held
+    /// a heard item (`original_query`). The reply is the item: it is framed
+    /// as a shopping add and routed straight to the shopping skill as the
+    /// second attempt — never through the follow-up decider or the picker
+    /// (a bare "cheddar" is not a command). No candidates. Its reply never
+    /// asks again, so this question is exempt from the one-hop cap.
+    ShoppingItem,
 }
 
 impl ClarificationKind {
     /// True for the open prompt whose answer space is "any play intent"
-    /// (no closed candidate set to select from).
+    /// (no closed candidate set to select from). `ShoppingItem` is not one:
+    /// its answer space is a shopping item, and its reply never reaches the
+    /// code that reads this (decider prompt, answer validation, open-prompt
+    /// re-entry).
     pub fn is_open(self) -> bool {
         matches!(self, ClarificationKind::RepeatThat)
     }
@@ -126,6 +136,7 @@ impl ClarificationKind {
             ClarificationKind::PickFrom => "pick_from",
             ClarificationKind::RepeatThat => "repeat_that",
             ClarificationKind::Continuation => "continuation",
+            ClarificationKind::ShoppingItem => "shopping_item",
         }
     }
 }
@@ -408,6 +419,12 @@ pub struct Claim {
     /// skills (BBC, Timer, ShoppingList) populate this on regex match so
     /// `dispatch` can run the cached arm without re-running the regex.
     pub stored_resolved: Option<ResolvedCommand>,
+    /// Set by a custom `claim` whose skill's `dispatch` of this claim is
+    /// fully deterministic (no model call) although it stashes nothing (it
+    /// re-parses the utterance). A claim with a stored command or result is
+    /// model-free by construction; an unflagged empty claim (a bare keyword
+    /// match) may go on to a model.
+    pub model_free: bool,
 }
 
 impl Claim {
@@ -418,6 +435,7 @@ impl Claim {
             diagnostic: None,
             stored_result: None,
             stored_resolved: None,
+            model_free: false,
         }
     }
 
@@ -431,6 +449,19 @@ impl Claim {
     pub fn with_diagnostic(mut self, diag: impl Into<String>) -> Self {
         self.diagnostic = Some(diag.into());
         self
+    }
+
+    /// Mark an empty claim whose dispatch needs no model (see `model_free`).
+    pub fn model_free(mut self) -> Self {
+        self.model_free = true;
+        self
+    }
+
+    /// Whether dispatching this claim is fully resolved without a model: it
+    /// carries a stored command or result, or its skill marked it
+    /// [`Self::model_free`].
+    pub fn resolved_without_model(&self) -> bool {
+        self.stored_resolved.is_some() || self.stored_result.is_some() || self.model_free
     }
 }
 
@@ -485,6 +516,7 @@ pub trait Skill<Ctx: SkillContext>: Send + Sync {
             diagnostic: None,
             stored_result: Some(res),
             stored_resolved: None,
+            model_free: false,
         })
     }
 
@@ -648,6 +680,32 @@ mod tests {
             "original_query":"q","prompt_spoken":"p","rounds_used":0}"#;
         let c: Clarification = serde_json::from_str(raw).unwrap();
         assert_eq!(c.on_dismiss, None);
+    }
+
+    #[test]
+    fn shopping_item_kind_label_matches_its_wire_form_and_is_not_open() {
+        let kind = ClarificationKind::ShoppingItem;
+        assert_eq!(kind.as_str(), "shopping_item");
+        assert_eq!(serde_json::to_value(kind).unwrap(), "shopping_item");
+        let back: ClarificationKind = serde_json::from_str("\"shopping_item\"").unwrap();
+        assert_eq!(back, kind);
+        assert!(!kind.is_open());
+    }
+
+    #[test]
+    fn only_a_stored_or_flagged_claim_is_resolved_without_a_model() {
+        assert!(!Claim::empty().with_diagnostic("bbc-keyword").resolved_without_model());
+        assert!(Claim::empty().model_free().resolved_without_model());
+        let resolved = crate::types::ResolvedCommand {
+            playable: crate::types::ResolvedPlayable::AddToShoppingList("milk".into()),
+            heard_text: "add milk to the shopping list".into(),
+        };
+        assert!(Claim::empty().with_resolved(resolved).resolved_without_model());
+        let stored = Claim {
+            stored_result: Some(Ok(SkillOutcome::no_match())),
+            ..Claim::empty()
+        };
+        assert!(stored.resolved_without_model());
     }
 
     #[test]

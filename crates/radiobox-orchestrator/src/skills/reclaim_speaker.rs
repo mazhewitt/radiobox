@@ -87,7 +87,7 @@ impl Skill<OrchestratorContext> for ReclaimSpeakerSkill {
 
     async fn claim(&self, _ctx: &OrchestratorContext, utt: &Utterance) -> Option<Claim> {
         if Self::matches(utt) {
-            Some(Claim::empty())
+            Some(Claim::empty().model_free())
         } else {
             None
         }
