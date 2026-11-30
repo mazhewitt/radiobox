@@ -44,6 +44,7 @@ pub mod reclaim_speaker;
 pub mod registry;
 mod scoped_extract;
 pub mod shared;
+pub mod shopping_item_check;
 pub mod shopping_list;
 pub mod spotify;
 pub mod stop_everything;

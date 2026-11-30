@@ -342,6 +342,12 @@ radiobox_kev_play_at: "0.6"
 radiobox_kev_ask_at: "0.4"
 radiobox_kev_timeout_ms: 1000
 
+# shopping-item-check-ask-again (.scratch/shopping-list-mishearing/02): check a
+# spoken shopping item before it is sent. `off` until the wiring (unit B) and
+# the live check (unit C) land. The hold threshold is Kev's p(real item).
+radiobox_shopping_item_check: "off"
+radiobox_shopping_item_hold_below: "0.5"
+
 # Bridge packages needed on guest
 bbc_bridge_packages:
   - microsocks

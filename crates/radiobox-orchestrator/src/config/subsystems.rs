@@ -16,6 +16,7 @@ use std::time::Duration;
 use crate::eq::EqConfig;
 use crate::ranker_backend::RankerBackend;
 use crate::ranking::Thresholds;
+use crate::skills::shopping_item_check::ShoppingItemCheckSettings;
 
 /// Default Ollama origin the `/health` probe checks when `OLLAMA_BASE_URL`
 /// is unset.
@@ -53,6 +54,9 @@ pub struct SubsystemConfig {
     /// `RADIOBOX_RANKER_BACKEND` and the `RADIOBOX_KEV_*` settings. Default
     /// Gemma.
     pub ranker: RankerBackend,
+    /// `RADIOBOX_SHOPPING_ITEM_CHECK` / `RADIOBOX_SHOPPING_ITEM_HOLD_BELOW`.
+    /// Default off.
+    pub shopping_item_check: ShoppingItemCheckSettings,
 }
 
 impl SubsystemConfig {
@@ -107,6 +111,7 @@ impl SubsystemConfig {
             ranker_probe_interval: crate::ranker_probe::probe_interval_from(get),
             ranker_probe_initial_delay: crate::ranker_probe::probe_initial_delay_from(get),
             ranker: RankerBackend::from_lookup(get)?,
+            shopping_item_check: ShoppingItemCheckSettings::from_lookup(get),
         })
     }
 
@@ -128,6 +133,7 @@ impl SubsystemConfig {
             ranker_probe_interval: Duration::from_secs(900),
             ranker_probe_initial_delay: Duration::from_secs(60),
             ranker: RankerBackend::Gemma,
+            shopping_item_check: ShoppingItemCheckSettings::default(),
         }
     }
 }
@@ -224,6 +230,7 @@ mod tests {
         assert_eq!(c.spotify_api_base, "https://api.spotify.com");
         assert_eq!(c.ranker_probe_interval, Duration::from_secs(900));
         assert_eq!(c.ranker_probe_initial_delay, Duration::from_secs(60));
+        assert_eq!(c.shopping_item_check, ShoppingItemCheckSettings::default());
     }
 
     /// Parse edge cases carried over from the per-module readers.
