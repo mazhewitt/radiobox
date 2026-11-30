@@ -1,6 +1,6 @@
 # Check a shopping item before it is sent to the family group; ask again when it looks misheard
 
-Status: in progress 2026-11-30 (all decisions made; build spec in the last comment; being built by claude with opus-implementer units)
+Status: code landed 2026-11-30 (units A and B, default off); VM gate, Pi deploy, turning it on and the live check outstanding
 Priority: high
 Reported: 2026-11-29
 Reporter: mazda ("issues with … understanding things onto the shopping list"); evidence pull, Kev probe and write-up by claude
@@ -244,3 +244,38 @@ window kind needs one.
 
 **Units.** A: Kev question, the check module, known-items store, settings (no behaviour
 change). B: the skill wiring, the reply path, the no-answer send, spec deltas.
+
+**2026-11-30 (claude): built and landed locally, default off.** Unit A `dd9160b2`, unit B
+the commit after it. OpenSpec change `shopping-item-check-ask-again`. `make test-local`
+green after each round. An adversarial review ran twice (10 findings, then 3 more, all
+fixed and mutation-checked). What it changed from the Build spec above:
+
+- **Open microphone.** During the question the satellite runs no wake-word detection,
+  so everything heard arrives as the reply. Rules added: a reply that a skill resolves
+  without a model (for example "play radio 4", "stop", "turn off the kitchen lights")
+  runs as that command and the held item stays held; a keyword-only match ("… on BBC
+  iPlayer …") is not a command; a reply of more than 6 words is not an answer and the
+  window keeps listening; "thank you" closes the window without cancelling.
+- **Stop.** "Hey Jarvis, stop" said over the question cancels the held item, the same as
+  a bare "stop" in the window. Any other turn in between does not.
+- **A failed "<item>?" send is spoken** ("I couldn't add chenith. …"), as a normal failed
+  add is.
+- **Single character.** A first attempt keeps today's "I didn't catch what to add"; on
+  the second attempt it gets the "nothing was added" line.
+- **Reply just after the 10 s:** the orchestrator accepts a reply for 3 s more, so one
+  still being transcribed at the deadline counts.
+- **Known items** live in `/var/lib/radiobox/shopping/known-items.txt`, a new bind mount
+  (directory created by the env_rendering role before the container restarts).
+
+Known limits, not fixed here:
+- After a cut-off sentence joined by the continuation window ("put eggs on the…"), the
+  satellite gives the question only what is left of the first 10 s; a proper fix is a
+  satellite change.
+- The unarchived changes `follow-up-open-prompt-answer` and
+  `continuation-window-on-trailing-ellipsis` modify the same `continued-conversation`
+  requirements. Archive this change after them and diff `openspec/specs/` afterwards
+  (tasks.md C.3).
+
+**To turn it on (Maz):** set `radiobox_shopping_item_check: "on"` for the Pi and deploy.
+Then say an item the box will not know and check the turn's `item_check`, `item_p` and
+`item_attempt`. Threshold: `radiobox_shopping_item_hold_below` (0.5).

@@ -75,3 +75,11 @@ then `make test-vm` is.
 
 ## Comments
 
+**2026-11-30 (claude): the preferences file has the same cause.** Seen while building
+the shopping item check: neither `/var/lib/radiobox/timer.json` nor
+`/var/lib/radiobox/preferences.json` (weather preferences) is on a mounted path in the
+orchestrator container, and on the Pi neither file exists after today's deploy
+(`ls /var/lib/radiobox/` inside the container, 2026-11-30). Both are lost when the
+container is recreated. The shopping change added its own mount
+(`/var/lib/radiobox/shopping`); one small state mount for these two files would close
+this ticket and the preferences loss together.
