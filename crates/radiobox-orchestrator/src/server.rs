@@ -23,7 +23,7 @@ use crate::skills::{
 use crate::spotify::SpotifyClient;
 use crate::timer::{spawn_poller, SystemClock, TimerFireEvent, TimerService};
 use crate::tts::{self, TtsClient};
-use crate::waste_schedule::{self, EmbeddedYamlLoader, StreamLoaderRegistry};
+use crate::waste_schedule::{EmbeddedYamlLoader, StreamLoaderRegistry};
 use crate::weather_client::{Geocoder, WeatherClient};
 use crate::whatsapp::BridgeClient;
 use crate::whatsapp_inbound::DedupLru;
@@ -602,21 +602,9 @@ impl ServerState {
         // `registry_picker_advertised_set_matches_pre_change`,
         // `registry_aggregator_order_matches_pre_change`) keep those
         // orders honest.
-        // Load the household waste-collection calendar for the current
-        // year (per `add-waste-collection-skill`). Missing YAML → log a
-        // warn and leave the schedule as `None`; the skill replies with
-        // the freshness failure on every query rather than failing boot.
-        let current_year =
-            <chrono::DateTime<chrono::Local> as chrono::Datelike>::year(&chrono::Local::now());
-        let waste_schedule = waste_schedule::load_for_year(current_year).map(Arc::new);
-        if waste_schedule.is_none() {
-            tracing::warn!(
-                year = current_year,
-                "no waste-collection schedule embedded for {current_year} — \
-                 commit `crates/radiobox-orchestrator/data/waste/kuesnacht_{current_year}.yaml` \
-                 (see docs/agents/waste-calendar-refresh.md)"
-            );
-        }
+        // Household waste calendar: every embedded year, the year chosen per
+        // question; warns when this (or, in Nov/Dec, next) year's file is missing.
+        let yaml_loader = EmbeddedYamlLoader::at_boot(chrono::Local::now().date_naive());
         // Per-stream loader registry: embedded YAML for municipal
         // streams, live Mr. Green API for `Stream::MrGreen`. Per
         // `feedback_bbc_calls_via_gluetun`, Mr. Green uses a plain
@@ -625,7 +613,6 @@ impl ServerState {
         // it would mean missing TLS roots), we fall back to a
         // Mr-Green-less registry and log; the dispatch path then
         // renders the network-failure message for Mr. Green queries.
-        let yaml_loader = EmbeddedYamlLoader::new(waste_schedule);
         let waste_loader_registry = match ReqwestMrGreenClient::new() {
             Ok(client) => Arc::new(
                 StreamLoaderRegistry::new(Box::new(yaml_loader))

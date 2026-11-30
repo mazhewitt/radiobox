@@ -7,26 +7,25 @@ mod http_common;
 use std::sync::Arc;
 
 use axum::http::StatusCode;
-use chrono::Datelike;
 use http_common::*;
 use radiobox_orchestrator::http::router;
 use radiobox_orchestrator::server::ServerState;
 use radiobox_orchestrator::skills::mr_green_loader::{MrGreenApiLoader, ReqwestMrGreenClient};
-use radiobox_orchestrator::waste_schedule::{EmbeddedYamlLoader, StreamLoaderRegistry};
+use radiobox_orchestrator::waste_schedule::{EmbeddedYamlLoader, StreamLoaderRegistry, WasteScheduleSet};
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 const PICKUP_PATH: &str = "/api/system/pickup-dates";
 
 fn registry_against(server: &MockServer) -> Arc<StreamLoaderRegistry> {
-    let current_year = chrono::Local::now().date_naive().year();
-    let schedule = radiobox_orchestrator::waste_schedule::load_for_year(current_year).map(Arc::new);
-    let yaml = EmbeddedYamlLoader::new(schedule);
+    // Pinned "today": answers never depend on the real clock.
+    let yaml = EmbeddedYamlLoader::from_set(WasteScheduleSet::embedded());
     let client = ReqwestMrGreenClient::with_endpoint(&format!("{}{PICKUP_PATH}", server.uri()))
         .expect("build reqwest client");
     Arc::new(
         StreamLoaderRegistry::new(Box::new(yaml))
-            .with_mr_green(Box::new(MrGreenApiLoader::new(client))),
+            .with_mr_green(Box::new(MrGreenApiLoader::new(client)))
+            .with_today(chrono::NaiveDate::from_ymd_opt(2026, 6, 1).unwrap()),
     )
 }
 

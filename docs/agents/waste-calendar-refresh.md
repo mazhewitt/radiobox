@@ -41,7 +41,9 @@ cp crates/radiobox-orchestrator/data/waste/kuesnacht_<prev>.yaml \
    crates/radiobox-orchestrator/data/waste/kuesnacht_<new>.yaml
 ```
 
-Open the new YAML and the PDF side-by-side. Update every section:
+Open the new YAML and the PDF side-by-side. Update every section (or parse the PDF's text layer by
+script, checking each grid cell's day and weekday — that is how 2027 was done. Either way,
+cross-check every list against the legends on page 1 and the table on page 2):
 
 - **`year`** — the new calendar year.
 - **`karton`** (8 dates, all Thursdays) — from the "Karton" legend block at the bottom of page 1.
@@ -49,7 +51,8 @@ Open the new YAML and the PDF side-by-side. Update every section:
 - **`christbaum`** (3 dates) — from the "Christbäume" legend.
 - **`sonderabfall_kuesnacht`** — Küsnacht-location stops only (Sammelstelle Gartenstrasse), from
   the table on page 2. Skip the regional Erlenbach / Zollikon / Zumikon / Zollikerberg rows.
-- **`kehricht.skipped`** — the four `Ausfalltage` listed under the Kehricht legend.
+- **`kehricht.skipped`** — every `Ausfalltag` listed under the Kehricht legend (2026 had four, 2027
+  two — copy what the PDF lists).
 - **`gruengut.winter_dates`** — every Wednesday in January, February, and December that has a `D`
   mark in the page-1 grid. The municipality runs biweekly in winter; the specific dates can shift
   year-to-year so don't copy the previous year's dates blind.
@@ -61,24 +64,19 @@ This is a code change — coordinate with the skill author.
 
 ### 3. Wire the new year into the loader
 
-Open `crates/radiobox-orchestrator/src/waste_schedule.rs` and add the new file to
-`KUESNACHT_<YYYY>_YAML` plus a new arm in `load_for_year`:
+Open `crates/radiobox-orchestrator/src/waste_schedule.rs` and add a row to `EMBEDDED`:
 
 ```rust
-const KUESNACHT_2027_YAML: &str = include_str!("../data/waste/kuesnacht_2027.yaml");
-
-pub fn load_for_year(year: i32) -> Option<WasteSchedule> {
-    let yaml = match year {
-        2026 => KUESNACHT_2026_YAML,
-        2027 => KUESNACHT_2027_YAML,
-        _ => return None,
-    };
-    // … rest unchanged.
-}
+const EMBEDDED: &[(i32, &str)] = &[
+    (2026, include_str!("../data/waste/kuesnacht_2026.yaml")),
+    (2027, include_str!("../data/waste/kuesnacht_2027.yaml")),
+];
 ```
 
-You can keep old years embedded — the orchestrator picks by `chrono::Local::now().year()`, so old
-data is dormant once the year ticks over.
+Keep old years embedded. Every question picks its year from the date it is asked, and a stream with
+no date left this year continues into next year's file — so once next year is embedded, December
+questions ("next cardboard?") already answer with January dates, and nothing needs a restart on
+1 January.
 
 ### 4. Run the constraint tests
 
@@ -94,14 +92,16 @@ These tests assert:
 - Every date in the file falls inside the declared year.
 - Three Christbaum dates.
 
+They run against every embedded year, so the new file is checked as soon as it is in `EMBEDDED`.
+
 A typo that shifts a date by a day will fail these tests at `cargo test` time, before it ever
 reaches the household.
 
-### 5. Update the resolver tests if needed
+### 5. Resolver tests
 
-The resolver tests in `waste_schedule::tests` are keyed off the 2026 file. If they reference
-specific 2026 dates and you've removed 2026 from the loader (you shouldn't — keep it embedded), you
-may need to adjust the test fixture. Usually no change.
+No change needed. The resolver and roll-over tests pin their own dates and build the year sets they
+need (2026 + 2027 explicitly), so adding a year does not move them; only the constraint tests above
+read the new file. Keep old years embedded.
 
 ### 6. Commit and deploy
 
@@ -120,14 +120,18 @@ embedded in the orchestrator binary via `include_str!`, so it ships with the reb
 
 This is a yearly chore. Drop a recurring reminder in your personal calendar — early November is a
 good target — that links back to this doc. The orchestrator's startup warning is a safety net, not
-a primary prompt; it fires only after the new year has already started.
+a primary prompt; it fires on a November/December boot when next year's file is missing, and on
+any boot in a year that has no file.
 
-## What if the new PDF is delayed past 1 January?
+## What if the new PDF is delayed?
 
-The skill replies with the freshness-failure message:
+Questions keep working until a stream runs out of dates in the current year's file. After that (and
+on every question once the year has turned without a file) the skill replies with the freshness
+failure:
 
 > "I don't have collection dates after `<last covered date>`. The waste calendar needs updating for
 > `<year+1>`."
 
-…and the orchestrator logs `no waste-collection schedule embedded for <year>` on every cold start.
-Loud, dated, actionable — by design.
+…and the orchestrator logs `no waste-collection schedule embedded for <year>` on cold start — for
+next year from 1 November, for the current year once it has begun. Loud, dated, actionable — by
+design.

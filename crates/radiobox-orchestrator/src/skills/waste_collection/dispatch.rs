@@ -53,8 +53,8 @@ pub(super) async fn dispatch_intent(
     intent: WasteIntent,
     via: IntentVia,
 ) -> Result<SkillOutcome, SkillFailure> {
-    let today = today_local();
     let registry = ctx.state.waste_loader_registry.as_ref();
+    let today = registry.fixed_today().unwrap_or_else(today_local);
     let prose = render_for_intent(intent, today, registry);
     let activation = activation_args(intent);
     let _ = dispatch_confirmation(&ctx.state, &prose).await;

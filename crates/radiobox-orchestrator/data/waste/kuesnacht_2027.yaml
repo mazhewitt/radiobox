@@ -1,0 +1,88 @@
+# Küsnacht waste collection calendar, transcribed from
+# "Abfallkalender 2027 - Entsorgung leicht gemacht" (the PDF distributed
+# by the Tiefbau und Sicherheit department; downloaded 2026-11-30 from
+# the municipality's Abfall und Entsorgung page).
+#
+# Transcribed from the PDF's text layer by script, not by eye: the
+# page-1 grid was parsed cell by cell (each cell's day and weekday checked
+# against the 2027 calendar) and every list below was cross-checked
+# against the legend text on page 1 and the tables on page 2. The same
+# parse of the 2026 PDF gives the dates in kuesnacht_2026.yaml.
+#
+# Cross-check on commit: every karton/papier date MUST be a Thursday,
+# every gruengut winter_dates entry MUST be a Wednesday, and counts
+# MUST match the document's stated cadences (8/year for karton & papier,
+# 3 for christbaum). The constraint tests in `waste_schedule::tests`
+# enforce these.
+#
+# Refresh ritual: see docs/agents/waste-calendar-refresh.md.
+
+municipality: kuesnacht
+year: 2027
+
+# Karton (n) — 8 collections/year, Thursdays.
+karton:
+  - 2027-01-14
+  - 2027-03-04
+  - 2027-04-15
+  - 2027-05-27
+  - 2027-07-08
+  - 2027-09-02
+  - 2027-10-28
+  - 2027-12-09
+
+# Papier (h) — 8 collections/year, Thursdays.
+papier:
+  - 2027-01-21
+  - 2027-03-11
+  - 2027-04-22
+  - 2027-06-03
+  - 2027-07-15
+  - 2027-09-09
+  - 2027-11-04
+  - 2027-12-16
+
+# Christbaum — 3 dates, Wednesdays ("6. und 20. Januar / 3. Februar").
+christbaum:
+  - 2027-01-06
+  - 2027-01-20
+  - 2027-02-03
+
+# Sonderabfallmobil — Küsnacht-location stops only (Sammelstelle
+# Gartenstrasse). Regional stops at Erlenbach/Zollikon/Zumikon/Zollikerberg
+# are not included; the household uses the Küsnacht site.
+# NB the first 2027 stop is a TUESDAY (12.1. Dienstag), not a Thursday;
+# the grid ("12 Di FL") and the page-2 table agree.
+sonderabfall_kuesnacht:
+  - 2027-01-12
+  - 2027-06-24
+  - 2027-11-04
+
+# Kehricht (L) — every Tuesday and Friday, except Ausfalltage. 2027 has
+# only two (Neujahrstag, Karfreitag): 1 May and 25 December fall on
+# Saturdays.
+kehricht:
+  weekdays: [tue, fri]
+  skipped:
+    - 2027-01-01
+    - 2027-03-26
+
+# Grüngut (D) — every Wednesday March through November; biweekly
+# (specific dates) in January, February, December.
+gruengut:
+  weekly_months: [3, 4, 5, 6, 7, 8, 9, 10, 11]
+  weekly_weekday: wed
+  winter_dates:
+    - 2027-01-06
+    - 2027-01-20
+    - 2027-02-03
+    - 2027-02-17
+    - 2027-12-08
+    - 2027-12-22
+
+# Laub — every Grüngut Wednesday inside the window. Window from the PDF
+# legend ("6. Oktober bis 22. Dezember").
+laub:
+  window:
+    start: 2027-10-06
+    end: 2027-12-22

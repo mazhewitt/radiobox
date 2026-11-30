@@ -16,7 +16,9 @@ use http_common::*;
 use radiobox_orchestrator::http::router;
 use radiobox_orchestrator::server::ServerState;
 use radiobox_orchestrator::skills::mr_green_loader::{MrGreenApiLoader, MrGreenClient};
-use radiobox_orchestrator::waste_schedule::{EmbeddedYamlLoader, LoadError, StreamLoaderRegistry};
+use radiobox_orchestrator::waste_schedule::{
+    EmbeddedYamlLoader, LoadError, StreamLoaderRegistry, WasteScheduleSet,
+};
 
 /// Local fake client — integration tests can't reach the in-crate
 /// `#[cfg(test)]` test double, so each test file defines its own.
@@ -45,13 +47,18 @@ impl MrGreenClient for E2eFakeMrGreenClient {
     }
 }
 
+/// Fixed "today" (Monday) so the municipal answers never depend on the
+/// real clock or on which years are embedded.
+fn e2e_today() -> NaiveDate {
+    NaiveDate::from_ymd_opt(2026, 6, 1).unwrap()
+}
+
 fn registry_with_client(client: E2eFakeMrGreenClient) -> Arc<StreamLoaderRegistry> {
-    let current_year = chrono::Local::now().date_naive().year();
-    let schedule = radiobox_orchestrator::waste_schedule::load_for_year(current_year).map(Arc::new);
-    let yaml = EmbeddedYamlLoader::new(schedule);
+    let yaml = EmbeddedYamlLoader::from_set(WasteScheduleSet::embedded());
     Arc::new(
         StreamLoaderRegistry::new(Box::new(yaml))
-            .with_mr_green(Box::new(MrGreenApiLoader::new(client))),
+            .with_mr_green(Box::new(MrGreenApiLoader::new(client)))
+            .with_today(e2e_today()),
     )
 }
 
@@ -102,17 +109,9 @@ async fn e2e_mr_green_pickup_phrasing_returns_fake_date() {
 async fn e2e_mr_green_count_month_lists_dates() {
     let _guard = env_guard();
     let state = ServerState::new(test_config()).expect("server state");
-    // Two dates in the current local month so the test is calendar-
-    // independent.
-    let today = chrono::Local::now().date_naive();
-    let first = today + chrono::Duration::days(1);
-    let second = today + chrono::Duration::days(2);
-    // Skip the test if the two dates spill into next month — happens
-    // only on the last two days of a month.
-    if first.month() != today.month() || second.month() != today.month() {
-        eprintln!("skipping count-month e2e on month boundary");
-        return;
-    }
+    // Two dates in the pinned month.
+    let first = e2e_today() + chrono::Duration::days(1);
+    let second = e2e_today() + chrono::Duration::days(2);
     let client = E2eFakeMrGreenClient::with_dates(vec![first, second]);
     let state = state.with_waste_loader_registry(registry_with_client(client));
     let app = router(state);
@@ -154,8 +153,15 @@ async fn e2e_cardboard_unaffected_by_mr_green_failure() {
     let (status, json) = post_say_text(app, "When is the next cardboard collection?").await;
     assert_eq!(status, StatusCode::OK);
     let spoken = json["result"]["spoken"].as_str().unwrap_or("");
-    assert!(spoken.contains("Cardboard"), "spoken: {spoken}");
     assert!(!spoken.contains("Mr. Green"), "spoken: {spoken}");
+
+    // Isolation: the same answer as with Mr. Green healthy, whatever the
+    // municipal data says on the pinned date.
+    let healthy = ServerState::new(test_config()).expect("server state").with_waste_loader_registry(
+        registry_with_client(E2eFakeMrGreenClient::with_dates(vec![e2e_today()])),
+    );
+    let (_, healthy_json) = post_say_text(router(healthy), "When is the next cardboard collection?").await;
+    assert_eq!(json["result"]["spoken"], healthy_json["result"]["spoken"]);
+    assert!(spoken.contains("Cardboard"), "pinned date has a cardboard answer: {spoken}");
 }
 
-use chrono::Datelike;

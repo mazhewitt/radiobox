@@ -12,8 +12,6 @@
 //! `FreshnessFailure` when today is past everything the YAML can answer
 //! for). No I/O, no globals — easy to unit-test against frozen dates.
 
-use std::sync::Arc;
-
 use chrono::{Datelike, Duration, NaiveDate, Weekday};
 use serde::Deserialize;
 
@@ -157,18 +155,18 @@ impl WeekdayName {
     }
 }
 
-/// Embedded YAMLs, one per calendar year. Add a new arm when a new
+/// Embedded YAMLs, one per calendar year. Add a new row when a new
 /// year's YAML is committed.
-const KUESNACHT_2026_YAML: &str = include_str!("../data/waste/kuesnacht_2026.yaml");
+pub(crate) const EMBEDDED: &[(i32, &str)] = &[
+    (2026, include_str!("../data/waste/kuesnacht_2026.yaml")),
+    (2027, include_str!("../data/waste/kuesnacht_2027.yaml")),
+];
 
 /// Pick the embedded YAML matching `year`. Returns `None` if no embedded
 /// schedule covers that year — the skill replies with the freshness
 /// failure on every query in that case (see [`crate::skills::waste_collection`]).
 pub fn load_for_year(year: i32) -> Option<WasteSchedule> {
-    let yaml = match year {
-        2026 => KUESNACHT_2026_YAML,
-        _ => return None,
-    };
+    let (_, yaml) = EMBEDDED.iter().find(|(y, _)| *y == year)?;
     Some(parse_embedded_schedule(yaml, year))
 }
 
@@ -316,9 +314,8 @@ impl WasteSchedule {
         }
     }
 
-    /// Schedule horizon — Dec 31 of the schedule's year. The resolver
-    /// won't roll past this, matching the spec's "MUST NOT guess,
-    /// extrapolate, or roll over into the next year".
+    /// Schedule horizon — Dec 31 of the schedule's year. A single-year
+    /// schedule never crosses years; `EmbeddedYamlLoader` does that.
     fn year_end_of_schedule(&self) -> NaiveDate {
         NaiveDate::from_ymd_opt(self.year, 12, 31).expect("Dec 31 always exists")
     }
@@ -505,33 +502,6 @@ impl WasteSchedule {
     }
 }
 
-/// `StreamLoader` impl for the embedded YAML calendar. Wraps the
-/// optional schedule held in `ServerState` — when no YAML covers the
-/// current year, every call returns `LoadError::YamlMissing`.
-pub struct EmbeddedYamlLoader {
-    schedule: Option<Arc<WasteSchedule>>,
-}
-
-impl EmbeddedYamlLoader {
-    pub fn new(schedule: Option<Arc<WasteSchedule>>) -> Self {
-        Self { schedule }
-    }
-}
-
-impl StreamLoader for EmbeddedYamlLoader {
-    fn dates(&self, stream: Stream, today: NaiveDate) -> Result<Vec<NaiveDate>, LoadError> {
-        let schedule = self.schedule.as_deref().ok_or(LoadError::YamlMissing)?;
-        let dates = schedule.upcoming_dates_for(stream, today);
-        if dates.is_empty() {
-            return Err(LoadError::YamlExhausted {
-                stream,
-                last_date: schedule.horizon_for(stream),
-            });
-        }
-        Ok(dates)
-    }
-}
-
 /// Dispatches each `Stream` to its configured loader. Construction is
 /// builder-style: start with the YAML loader (always present), then
 /// `with_mr_green` to attach the live-API loader once it's available.
@@ -542,6 +512,7 @@ impl StreamLoader for EmbeddedYamlLoader {
 pub struct StreamLoaderRegistry {
     yaml: Box<dyn StreamLoader>,
     mr_green: Option<Box<dyn StreamLoader>>,
+    fixed_today: Option<NaiveDate>,
 }
 
 impl StreamLoaderRegistry {
@@ -549,12 +520,23 @@ impl StreamLoaderRegistry {
         Self {
             yaml,
             mr_green: None,
+            fixed_today: None,
         }
     }
 
     pub fn with_mr_green(mut self, loader: Box<dyn StreamLoader>) -> Self {
         self.mr_green = Some(loader);
         self
+    }
+
+    /// Pin the skill's "today" (tests only; production uses the local date).
+    pub fn with_today(mut self, today: NaiveDate) -> Self {
+        self.fixed_today = Some(today);
+        self
+    }
+
+    pub fn fixed_today(&self) -> Option<NaiveDate> {
+        self.fixed_today
     }
 
     pub fn dates(&self, stream: Stream, today: NaiveDate) -> Result<Vec<NaiveDate>, LoadError> {
@@ -568,8 +550,18 @@ impl StreamLoaderRegistry {
     }
 }
 
+#[path = "waste_schedule_set.rs"]
+mod set;
+pub use set::{missing_years_at_boot, EmbeddedYamlLoader, WasteScheduleSet};
+
+#[cfg(test)]
+#[path = "waste_schedule_rollover_tests.rs"]
+pub(crate) mod rollover_tests;
+
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
     use super::*;
 
     fn schedule() -> WasteSchedule {
@@ -721,65 +713,76 @@ mod tests {
 
     // ── Task 3.6: constraints on the embedded YAML.
 
+    // Every constraint runs against EVERY embedded year, so a new
+    // year's file is checked the day it is added.
+    fn every_embedded_year() -> Vec<WasteSchedule> {
+        WasteScheduleSet::embedded().iter().cloned().collect()
+    }
+
     #[test]
     fn karton_dates_are_all_thursdays_and_count_eight() {
-        let s = schedule();
-        assert_eq!(s.karton.len(), 8, "Karton: 8 collections per year");
-        for d in &s.karton {
-            assert_eq!(
-                d.weekday(),
-                Weekday::Thu,
-                "Karton date {d} is not a Thursday — check the YAML",
-            );
+        for s in every_embedded_year() {
+            assert_eq!(s.karton.len(), 8, "Karton {}: 8 collections per year", s.year);
+            for d in &s.karton {
+                assert_eq!(
+                    d.weekday(),
+                    Weekday::Thu,
+                    "Karton date {d} is not a Thursday — check the YAML",
+                );
+            }
         }
     }
 
     #[test]
     fn papier_dates_are_all_thursdays_and_count_eight() {
-        let s = schedule();
-        assert_eq!(s.papier.len(), 8, "Papier: 8 collections per year");
-        for d in &s.papier {
-            assert_eq!(
-                d.weekday(),
-                Weekday::Thu,
-                "Papier date {d} is not a Thursday — check the YAML",
-            );
+        for s in every_embedded_year() {
+            assert_eq!(s.papier.len(), 8, "Papier {}: 8 collections per year", s.year);
+            for d in &s.papier {
+                assert_eq!(
+                    d.weekday(),
+                    Weekday::Thu,
+                    "Papier date {d} is not a Thursday — check the YAML",
+                );
+            }
         }
     }
 
     #[test]
     fn christbaum_three_dates() {
-        let s = schedule();
-        assert_eq!(s.christbaum.len(), 3, "Christbaum: 3 dates per year");
+        for s in every_embedded_year() {
+            assert_eq!(s.christbaum.len(), 3, "Christbaum {}: 3 dates per year", s.year);
+        }
     }
 
     #[test]
     fn gruengut_winter_dates_are_wednesdays() {
-        let s = schedule();
-        for d in &s.gruengut.winter_dates {
-            assert_eq!(
-                d.weekday(),
-                Weekday::Wed,
-                "Grüngut winter date {d} is not a Wednesday",
-            );
+        for s in every_embedded_year() {
+            for d in &s.gruengut.winter_dates {
+                assert_eq!(
+                    d.weekday(),
+                    Weekday::Wed,
+                    "Grüngut winter date {d} is not a Wednesday",
+                );
+            }
         }
     }
 
     #[test]
     fn all_dates_fall_in_the_declared_year() {
-        let s = schedule();
-        let year = s.year;
-        let mut all: Vec<NaiveDate> = Vec::new();
-        all.extend(&s.karton);
-        all.extend(&s.papier);
-        all.extend(&s.christbaum);
-        all.extend(&s.sonderabfall_kuesnacht);
-        all.extend(&s.kehricht.skipped);
-        all.extend(&s.gruengut.winter_dates);
-        all.push(s.laub.window.start);
-        all.push(s.laub.window.end);
-        for d in all {
-            assert_eq!(d.year(), year, "date {d} is not in declared year {year}");
+        for s in every_embedded_year() {
+            let year = s.year;
+            let mut all: Vec<NaiveDate> = Vec::new();
+            all.extend(&s.karton);
+            all.extend(&s.papier);
+            all.extend(&s.christbaum);
+            all.extend(&s.sonderabfall_kuesnacht);
+            all.extend(&s.kehricht.skipped);
+            all.extend(&s.gruengut.winter_dates);
+            all.push(s.laub.window.start);
+            all.push(s.laub.window.end);
+            for d in all {
+                assert_eq!(d.year(), year, "date {d} is not in declared year {year}");
+            }
         }
     }
 
