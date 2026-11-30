@@ -1,6 +1,6 @@
 # Check a shopping item before it is sent to the family group; ask again when it looks misheard
 
-Status: ready-for-human (D1 decided 2026-11-30: ask again. One choice left before the build: what happens when nobody answers, see the last comment)
+Status: in progress 2026-11-30 (all decisions made; build spec in the last comment; being built by claude with opus-implementer units)
 Priority: high
 Reported: 2026-11-29
 Reporter: mazda ("issues with … understanding things onto the shopping list"); evidence pull, Kev probe and write-up by claude
@@ -178,3 +178,69 @@ before any was scored. Same question as before.
   Kev-held items only. In the 90 days about half the wrong items were never corrected by
   the speaker, so under (a) about half the held items would vanish without a trace.
   Recommended: (b).
+
+**2026-11-30 (mazda): no-answer behaviour decided.** "I like the 'Send it as heard with a
+question mark ("chenith?")' … version", for Kev-held items only.
+
+## Build spec (2026-11-30, supersedes "Proposed behaviour" where they differ)
+
+Everything is behind `RADIOBOX_SHOPPING_ITEM_CHECK` (`off` / `on`, default `off`). With it
+off, behaviour is byte-identical to today.
+
+**Which turns are checked.** Spoken turns only, on both the regex path and the scoped-LLM
+path of the shopping skill. Typed turns (WhatsApp control group) and direct
+`/mcp/tools/add_to_shopping_list` calls are not checked: the text is exact and there is
+nobody to ask.
+
+**The check, in order** (item normalised: trimmed, lower-cased, trailing full stop off):
+
+1. `known`: the item is in the known-items list → send as today.
+2. `never`: a pronoun or filler alone ("that", "it", "me", "this", "them", "the", "some",
+   "lots"), a single character, or an item containing "shopping list" or "to the show"
+   → held.
+3. Kev, one `choice` question (wording as in `probe/kev_item_plausibility.py` variant A,
+   options "real item" / "mishearing"). p(real item) at or above
+   `RADIOBOX_SHOPPING_ITEM_HOLD_BELOW` (default 0.5) → `kev_ok`, send. Below →
+   `kev_held`, held.
+4. Kev error or timeout → `kev_unavailable`, send as today.
+
+**A held item, first attempt.** Nothing is sent. The box says "I heard '<item>'. What
+should I add?" and opens a follow-up window (10 s).
+
+**The reply.** It does not go through the follow-up decider or the picker (see the
+build notes above; `Continuation` is the model). After the stop and dismissal
+pre-checks: a reply that the shopping regex already claims is used as it is; anything
+else becomes "add <reply> to the shopping list". That turn is checked again, with one
+difference: it never asks. `known` / `kev_ok` / `kev_held` / `kev_unavailable` → sent,
+spoken "added <item>". `never` → not sent, spoken "Sorry, I didn't catch that. Nothing
+was added."
+
+**Stop or "never mind" in the window.** Nothing is sent.
+
+**Nobody answers.** When the window closes with no reply taken:
+- the held item was `kev_held` → it is sent as "<item>?" (the question mark is the only
+  change to the message); nothing is spoken;
+- the held item was `never` → nothing is sent.
+A new spoken shopping add (with the wake word) arriving before that cancels it: the
+speaker has said it again. Any other turn in between does not cancel it.
+An orchestrator restart during the window loses the held item (accepted).
+
+**Known items.** Seeded from the 79 good items in `probe/kev_item_plausibility.py`,
+compiled in from one file in the repo. Grows in a state file on the box: an item is
+added when it is sent after `kev_ok`, or sent on a second attempt. Items sent with a
+question mark are not added. No removal in this version.
+
+**Log, on the turn:** `item_check` (`known` / `never` / `kev_ok` / `kev_held` /
+`kev_unavailable`), `item_p` when Kev answered, `item_attempt` (1 or 2), and on the
+no-answer send `item_sent_unconfirmed=true`.
+
+**Kev client.** A second question beside the ranker's in `crates/radiobox-voice/src/kev.rs`,
+with its own instructions and options. It reuses the Kev base URL setting and nothing
+else from the ranker (no bands, no ranker env names).
+
+**Spec.** OpenSpec change `shopping-item-check-ask-again`: deltas to
+`shopping-list-write` (the scenarios above) and to `continued-conversation` if the new
+window kind needs one.
+
+**Units.** A: Kev question, the check module, known-items store, settings (no behaviour
+change). B: the skill wiring, the reply path, the no-answer send, spec deltas.
