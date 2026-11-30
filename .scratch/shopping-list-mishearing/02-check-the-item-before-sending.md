@@ -1,6 +1,6 @@
 # Check a shopping item before it is sent to the family group; ask again when it looks misheard
 
-Status: ready-for-human (two decisions for Maz below; the rest is specified)
+Status: ready-for-human (D1 decided 2026-11-30: ask again. One choice left before the build: what happens when nobody answers, see the last comment)
 Priority: high
 Reported: 2026-11-29
 Reporter: mazda ("issues with … understanding things onto the shopping list"); evidence pull, Kev probe and write-up by claude
@@ -130,3 +130,51 @@ main prompt gained 2 of 106 and is not recommended (`01`, Comments). So this che
 the main remaining lever rather than the second step, and if `03` is ever built, this
 check has to run after it: an invented "butter" is a known item and would pass straight
 through, which is a reason not to build `03` without a stronger guard.
+
+**2026-11-30 (mazda): D1 decided.** "we should build the ask again - not the guess
+version of the shopping list fix." So: ask again; no second listening pass (`03`) and no
+text rewrite. D2 was not answered; the build uses the recommended source (the box's own
+sent items) unless Maz says otherwise.
+
+**2026-11-30 (claude): the threshold checked on items it was not read off.**
+`probe/kev_item_plausibility_unseen.py`: 100 plausible items the box has never sent
+(UK and Swiss, with brand and German names) and 40 hand-written mishearings, written
+before any was scored. Same question as before.
+
+| Hold when p(real item) is below | Good items held (of 100) | Mishearings caught (of 40) |
+|---|---|---|
+| 0.3 | 1 | 24 |
+| 0.4 | 1 | 29 |
+| **0.5** | **4** | **35** |
+| 0.6 | 8 | 38 |
+
+- Good items held at 0.5: "zopf" (0.19), "aa batteries" (0.44), "aromat" (0.48),
+  "plasters" (0.49). Under the "about 5 in 100" bar set above, so 0.5 stands as the
+  starting value. Each is held once only: after its second saying it is sent and
+  becomes a known item.
+- Missed at 0.5: "cheddah" (0.74), "night real gloves" (0.84), "i live oil", "son
+  cream", "sour though". As before, what reads like a product gets through.
+- The 40 mishearings are mine and are more obviously garbled than the real ones were
+  (the real set: 12 of 13 clear, 4 of 6 probable). Read 35 of 40 as generous.
+
+**2026-11-30 (claude): build notes from reading the follow-up code.**
+
+- The reply to "What should I add?" must not go through the general follow-up path. An
+  open prompt's reply goes to the Gemma decider and then the picker
+  (`follow_up.rs`, `decide_command_arm`); a bare "cheddar" would not be placed on the
+  shopping skill and could be placed on a play skill. The existing `Continuation` kind
+  is the model: it skips the decider, joins the reply to a held prefix and routes the
+  result as a normal command. A new kind for this question does the same: a reply that
+  is already "add X to the shopping list" is used as it is; anything else becomes
+  "add <reply> to the shopping list". The stop and dismissal pre-checks still run
+  first, so "never mind" and "stop" close the window with nothing sent.
+- A turn that arrived through a window never opens another (`ctx.is_follow_up`, as the
+  BBC question uses). That gives "the second attempt is sent" without a counter.
+- Change to proposed step 4: a never-item ("that", "me", a single letter) is not sent on
+  the second attempt either. The box says it did not catch it and adds nothing. The
+  "send it anyway" rule exists for brands and foreign words, and those are not pronouns.
+- Open choice for Maz: when the box asks and nobody answers before the window closes.
+  (a) Send nothing. (b) Send the item as heard with a question mark ("chenith?"), for
+  Kev-held items only. In the 90 days about half the wrong items were never corrected by
+  the speaker, so under (a) about half the held items would vanish without a trace.
+  Recommended: (b).
