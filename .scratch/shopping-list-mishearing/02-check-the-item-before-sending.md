@@ -1,6 +1,6 @@
 # Check a shopping item before it is sent to the family group; ask again when it looks misheard
 
-Status: code landed 2026-11-30 (units A and B, default off); VM gate, Pi deploy, turning it on and the live check outstanding
+Status: deployed and switched on for the Pi 2026-11-30; the spoken live check is outstanding (say an item the box will not know)
 Priority: high
 Reported: 2026-11-29
 Reporter: mazda ("issues with … understanding things onto the shopping list"); evidence pull, Kev probe and write-up by claude
@@ -279,3 +279,13 @@ Known limits, not fixed here:
 **To turn it on (Maz):** set `radiobox_shopping_item_check: "on"` for the Pi and deploy.
 Then say an item the box will not know and check the turn's `item_check`, `item_p` and
 `item_attempt`. Threshold: `radiobox_shopping_item_hold_below` (0.5).
+
+**2026-11-30 (claude): deployed and on.** Maz chose "Switch it on". `group_vars/pi.yml`
+sets `radiobox_shopping_item_check: "on"` (`4d66e0c5`). `make update-pi` from the clean
+workspace: 0 failed. `make verify-pi`: green on the second run (the first stopped at the
+known idle span check, `.scratch/verify-pi-idle-span-check-false-red/01`). On the Pi:
+the container has `/var/lib/radiobox/shopping` (writable), `RADIOBOX_SHOPPING_ITEM_CHECK=on`,
+hold-below 0.5, backend kev; the Kev item question answered from inside the container
+("chenith": p(real item) 0.33, so it would be held). VM gate (`deploy-vm` + `make
+test-all`) green twice before the deploy. Not yet seen on a spoken turn: the tools and
+`/say` paths are not checked by design, so the live check needs a voice.
