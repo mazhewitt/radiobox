@@ -5,7 +5,7 @@ The Raspberry Pi satellite logs everything (wake confidence, routing errors, hea
 ## What Changes
 
 - Add **Grafana Alloy** as a new Quadlet container on the Pi (`radiobox-alloy`) that tails the system journal (`loki.source.journal`) and pushes to Loki over HTTP. Captures all units, not just wakeword.
-- Stand up **Loki + Grafana** in Synology Container Manager (Docker) on `aduki-nas` (192.168.1.9), with Loki storing data on a NAS volume and ~90-day retention.
+- Stand up **Loki + Grafana** in Synology Container Manager (Docker) on `aduki-nas` (10.83.1.9), with Loki storing data on a NAS volume and ~90-day retention.
 - Provision the Pi side through the existing Ansible model: new Quadlet template, `env_rendering` template + vars (`loki_endpoint`, image tag, retention/label config), image delivery, and a `verification` check that asserts Alloy is reaching Loki.
 - Ship the NAS stack as a `deploy/nas/loki-grafana/compose.yml` plus a README documenting Container Manager import (Synology projects are set up via DSM, not Ansible).
 - Route `radiobox.span/v1` JSON lines to a **structured archive on the NAS** (NDJSON/Parquet on a shared folder) in parallel with the Loki push, so an agent can run plain SQL analytics (DuckDB) over typed fields with no LogQL/regex — the recurring confidence-band/rate analysis surface.

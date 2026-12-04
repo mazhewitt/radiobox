@@ -29,7 +29,7 @@ xvf3800_init_masked_pipewire_units:
 # deploy/nas/loki-grafana/README.md for the LAN-only posture). The on-Pi
 # persistent journal (commit 8c91aa4) stays as the fast local fallback.
 log_shipping_enabled: true
-loki_endpoint: "http://192.168.1.9:3100"
+loki_endpoint: "http://10.83.1.9:3100"
 # Loki stream-label knobs. `host` + `unit` are kept from journal metadata by the
 # Alloy relabel rules; `log_shipping_job` is the static `job` label every stream
 # carries (queried as {job="systemd-journal"} in Grafana / the span exporter).
@@ -48,7 +48,7 @@ log_shipping_journal_max_age: "12h"
 # posture as Loki. The local spool is byte-bounded so a NAS outage can never
 # fill the SD card.
 wake_clips_enabled: true
-wake_clips_endpoint: "http://192.168.1.9:3200/wake-clips"
+wake_clips_endpoint: "http://10.83.1.9:3200/wake-clips"
 
 # Second-stage wake verifier, enforced from day one (decision 2026-10-01, 05).
 # env_rendering copies the dated weights from deploy/satellite/models/ to this
@@ -80,13 +80,13 @@ base_packages:
 # fails if `radiobox_asr_url` is unset. `radiobox_asr_fallback: error` makes
 # ASR-unreachable surface as a Piper error TTS (5xx to satellite) instead of
 # silently routing audio to the LLM (path removed).
-radiobox_asr_url: "http://192.168.1.117:8645"
+radiobox_asr_url: "http://10.83.1.117:8645"
 # kev-ranker: the on-demand ranker is Kev on the Mac Studio, since the gateway
-# let the Pi reach :8009 (UniFi rule "Kev", IoT -> 192.168.1.117:8009,
-# 2026-11-29). Rollback: delete the backend line (all.yml defaults to gemma)
+# let the Pi reach :8009 (UniFi rule "Kev", IoT -> the Studio on :8009,
+# 2026-11-29; the Studio is 10.83.1.117 since the 2026-12-04 renumbering). Rollback: delete the backend line (all.yml defaults to gemma)
 # and redeploy.
 radiobox_ranker_backend: "kev"
-radiobox_kev_url: "http://192.168.1.117:{{ radiobox_kev_port }}"
+radiobox_kev_url: "http://10.83.1.117:{{ radiobox_kev_port }}"
 # shopping-item-check-ask-again: a spoken shopping item Kev doubts is not
 # sent; the box asks "I heard '<item>'. What should I add?". On for the Pi
 # since 2026-11-30 (Maz). Needs the Kev backend above; with Kev down items

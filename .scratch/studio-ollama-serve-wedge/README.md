@@ -71,7 +71,7 @@ kill both.)
    does, consider a launchd watchdog that curls /api/version and
    kickstarts the app.
 
-Laptop-side note: after the restart, `curl 192.168.1.117:11434` from the
+Laptop-side note: after the restart, `curl 10.83.1.117:11434` from the
 laptop still failed while the Pi + Studio-local checks succeeded —
 possibly macOS application-firewall prompt for the freshly spawned
 binary, or laptop network path. Didn't investigate further since prod

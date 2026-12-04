@@ -2,7 +2,7 @@
 
 ## Task 2.5: base.en baseline on `sounds/manifest.toml`
 
-Recorded 2026-05-18 ~16:43 CEST, run from the laptop (`192.168.1.234` ish) against the production Mac Studio ASR server (`192.168.1.117:8645`) loading `ggml-base.en`. Released build of `eval-asr`. Default per-call timeout 1500 ms (matches production).
+Recorded 2026-05-18 ~16:43 CEST, run from the laptop (`192.168.1.234` ish) against the production Mac Studio ASR server (`10.83.1.117:8645`) loading `ggml-base.en`. Released build of `eval-asr`. Default per-call timeout 1500 ms (matches production).
 
 Full output: `measurements/2026-05-18_baseline_base_en.{csv,log}`.
 

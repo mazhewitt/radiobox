@@ -137,7 +137,7 @@ Reasons, from Maz's answers:
    image, **pinned tag** (current stable at implementation time, like the other services), config
    in a new `deploy/nas/loki-grafana/ntfy/server.yml` mounted read-only. Host port **3300**
    (same 3xxx family as Grafana 3000, Loki 3100, wake-clips 3200). `restart: unless-stopped`,
-   healthcheck on `/v1/health`. Config: `base-url: http://192.168.1.9:3300`,
+   healthcheck on `/v1/health`. Config: `base-url: http://10.83.1.9:3300`,
    `auth-default-access: deny-all`, an auth DB and a message cache (both on a named volume, so a
    phone that reconnects after a tunnel drop still receives what it missed). No
    `upstream-base-url`.
@@ -169,7 +169,7 @@ Reasons, from Maz's answers:
    compose ntfy service, and that the ntfy image tag is pinned. Mutation-check it: a broken
    receiver name must red it. That closes the "a broken contact point fails silently" gap
    noted in the Blocker.
-7. **`deploy/nas/deploy-loki-grafana.sh --check`**: also probe `http://192.168.1.9:3300/v1/health`.
+7. **`deploy/nas/deploy-loki-grafana.sh --check`**: also probe `http://10.83.1.9:3300/v1/health`.
    The script never edits `compose.yml` or creates services, so leave the first import to the
    human steps below.
 
@@ -178,7 +178,7 @@ Reasons, from Maz's answers:
 - Container Manager: update the project with the new `compose.yml` and add the token/password
   vars to the project `.env`; create the users/tokens if not declarative.
 - Phone: Android "Always-on VPN" on the WireGuard profile; the NAS IP is in its allowed IPs;
-  open `http://192.168.1.9:3300/v1/health` on the phone over WireGuard (memory: the laptop
+  open `http://10.83.1.9:3300/v1/health` on the phone over WireGuard (memory: the laptop
   can't reach NAS :3100, so a UniFi rule may block :3300 too); install ntfy, subscribe to
   `radiobox-alerts` with the read-only user, and allow it to ignore battery optimisation.
 - **Fire drill:** Grafana's contact-point "Test" button arrives on the phone off home Wi-Fi

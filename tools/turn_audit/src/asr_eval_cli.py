@@ -31,7 +31,7 @@ import clips
 import span_parse
 
 DEFAULT_TURN_AUDIT_ROOT = Path("/usr/local/var/radiobox/turn-audit")
-DEFAULT_LOKI_URL = "http://192.168.1.9:3100"
+DEFAULT_LOKI_URL = "http://10.83.1.9:3100"
 HOLDOUT_QUOTAS = {"divergence": 40, "short": 25, "entity": 35}
 HOLDOUT_SEED = 20261101
 MANIFEST_FIELDS = (

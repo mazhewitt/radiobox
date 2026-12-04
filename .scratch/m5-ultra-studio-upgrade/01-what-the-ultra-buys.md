@@ -116,7 +116,7 @@ understanding; lowest priority here.
 - `make deploy-macstudio` targets the Studio by hostname/IP in
   `deploy/ansible/inventory/group_vars/mac_studios.yml` and
   `group_vars/pi.yml` (`radiobox_asr_url`, `ollama_base_url` →
-  192.168.1.117) — re-point when the Ultra takes over.
+  10.83.1.117) — re-point when the Ultra takes over.
 - Turn audit LaunchDaemon (`macstudio_turn_audit` role) moves with it;
   remember the launchd PATH landmine ([[launchd-login-shell-no-homebrew-path]]).
 

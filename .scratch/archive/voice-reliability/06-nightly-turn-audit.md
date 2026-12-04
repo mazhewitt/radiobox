@@ -97,7 +97,7 @@ in seconds):
   ssh-under-launchd landmine — the operator account's personal ssh key has a
   passphrase, which a LaunchDaemon cannot use (no agent). Provisioned a
   dedicated passphrase-free deploy key `~/.ssh/id_ed25519_turnaudit` on the
-  Studio with a `Host aduki-nas.local 192.168.1.9` block in `~/.ssh/config`
+  Studio with a `Host aduki-nas.local 10.83.1.9` block in `~/.ssh/config`
   (IdentitiesOnly), authorized on the NAS; batch ssh verified. First
   kickstarted run then pulled all 30 clips of date=2026-07-24 successfully
   and was mid first-time mlx whisper-large-v3 model download when the loop

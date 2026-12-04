@@ -14,7 +14,7 @@ from typing import Any
 
 import requests
 
-DEFAULT_LOKI_URL = "http://192.168.1.9:3100"
+DEFAULT_LOKI_URL = "http://10.83.1.9:3100"
 METRICS_JOB_LABEL = "radiobox-turn-audit"
 QUERY_TIMEOUT_S = 30.0
 PUSH_TIMEOUT_S = 10.0

@@ -32,7 +32,7 @@ What you can observe, per phase of a diagnosis. This file covers the surfaces an
 ## Latency / performance
 
 - `scripts/latency-waterfall.py` — offline span analyser: per-turn ASCII waterfall + p50/p95/success-rate per stage. Capture commands per component in `scripts/README.md`. Stage names: `wake.capture`, `wake.dispatch`, `voice.asr`, `voice.intent`, `orch.resolve`, `orch.tts.confirm`, `resolver.*`.
-- Wake confidence: logged free-text in `satellite/src/wake_turn.py` (`confidence=…`) and as span `attrs.wake_confidence`; prod gate 0.72. Grafana dashboard "Radiobox — Wake Confidence" on `192.168.1.9:3000`.
+- Wake confidence: logged free-text in `satellite/src/wake_turn.py` (`confidence=…`) and as span `attrs.wake_confidence`; prod gate 0.72. Grafana dashboard "Radiobox — Wake Confidence" on `10.83.1.9:3000`.
 - Activations buffer: `crates/radiobox-orchestrator/src/activations.rs` — rolling on-disk `radiobox.activation/v1` records (transcript, intent/skill, `dur_ms_server`) per wake-triggered utterance.
 - No Prometheus/`/metrics` anywhere — spans are the metrics.
 
@@ -52,8 +52,8 @@ What you can observe, per phase of a diagnosis. This file covers the surfaces an
 
 ## Log shipping + Grafana (NAS stack)
 
-- **Pipeline:** every service is a Podman Quadlet container → stdout/stderr → journald (persistent ~30d on-box). On the **Pi only**, the `radiobox-alloy` container (Grafana Alloy) tails the journal and pushes to **Loki on aduki-nas** (`192.168.1.9:3100`), labelled `job="systemd-journal"`, `host`, `unit`. Shipper config: `deploy/ansible/roles/env_rendering/templates/config.alloy.j2` (+ `alloy.env.j2` — `LOKI_ENDPOINT`, `JOURNAL_MAX_AGE` default 12h). WAL-buffered, so brief NAS outages replay.
-- **Grafana:** `http://192.168.1.9:3000` (admin creds in the NAS `.env`). Provisioned dashboards in `deploy/nas/loki-grafana/grafana/dashboards/`: `wake-confidence.json`, `radiobox-wake-tuning.json`, `radiobox-health-errors.json`.
+- **Pipeline:** every service is a Podman Quadlet container → stdout/stderr → journald (persistent ~30d on-box). On the **Pi only**, the `radiobox-alloy` container (Grafana Alloy) tails the journal and pushes to **Loki on aduki-nas** (`10.83.1.9:3100`), labelled `job="systemd-journal"`, `host`, `unit`. Shipper config: `deploy/ansible/roles/env_rendering/templates/config.alloy.j2` (+ `alloy.env.j2` — `LOKI_ENDPOINT`, `JOURNAL_MAX_AGE` default 12h). WAL-buffered, so brief NAS outages replay.
+- **Grafana:** `http://10.83.1.9:3000` (admin creds in the NAS `.env`). Provisioned dashboards in `deploy/nas/loki-grafana/grafana/dashboards/`: `wake-confidence.json`, `radiobox-wake-tuning.json`, `radiobox-health-errors.json`.
 - **Loki retention:** ~90d (`deploy/nas/loki-grafana/loki/loki-config.yml`). Query via Grafana Explore or `GET /loki/api/v1/query_range` on :3100.
 - **DuckDB span archive:** the NAS `loki-span-export` job writes date-partitioned NDJSON spans to `/volume1/radiobox-logs/spans` — all three components (satellite, orchestrator, resolver) as bare JSON since 2026-07-21; NB resolver rows are pino-wrapped and lack `ts` (tracked: `.scratch/archive/span-archive-resolver-rows-lack-ts/`), so filter on `t_start_unix_ns`. Sample query: `deploy/nas/loki-grafana/span-export/confidence-bands.sql`.
 - **NAS access:** `ssh adukiman@aduki-nas.local`; stack lives at `/volume1/docker/radiobox-loki-grafana` (legacy Docker: `docker-compose -f …` v1, socket needs sudo). Operator runbook: `deploy/nas/loki-grafana/README.md`.

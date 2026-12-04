@@ -9,7 +9,7 @@
 //! Run:   `cargo run  -p radiobox-asr-server --bin eval-asr --features eval-harness -- \
 //!           --manifest sounds/manifest.toml \
 //!           --manifest openspec/changes/bump-asr-to-small-en/eval-manifest.toml \
-//!           --server http://192.168.1.117:8645`
+//!           --server http://10.83.1.117:8645`
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -28,7 +28,7 @@ struct Args {
     manifest: Vec<PathBuf>,
 
     /// ASR server origin URL.
-    #[arg(long, default_value = "http://192.168.1.117:8645")]
+    #[arg(long, default_value = "http://10.83.1.117:8645")]
     server: String,
 
     /// Per-call timeout in milliseconds. Default matches the deployed

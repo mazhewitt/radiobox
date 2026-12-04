@@ -185,7 +185,7 @@ initial cut; the CLI above gives 80% of the value.
   - Gate: turn_audit 208 passed, waterfall 15 OK, `make test-local` exit 0.
   - Deferred: unit 2 (Grafana rule) and the real-night acceptance check.
 - 2026-11-14 (Claude, deploy approved by Maz): `make deploy-macstudio` run on the Studio from the clean tree at `15a67b43`, 00:04 CET, exit 0. It installed the unit 1 turn-audit source (installed tree identical to `tools/turn_audit`) and a new ASR binary (the installed one dated from 2026-11-01), and reloaded both LaunchDaemons.
-  - ASR after the restart: `eval-asr --manifest sounds/manifest.toml` against `192.168.1.117:8645` answered 91/91, p50 280 ms, p95 336 ms, gate PASS; `make verify-pi-asr` exit 0.
+  - ASR after the restart: `eval-asr --manifest sounds/manifest.toml` against `10.83.1.117:8645` answered 91/91, p50 280 ms, p95 336 ms, gate PASS; `make verify-pi-asr` exit 0.
   - Turn audit: the installed CLI run for 2026-11-12 into a scratch report root with `--no-push-nas --no-push-metrics` exited 0. `build_metrics` returned `wake_to_confirm_ms` window1 n=7, p50 1925, p95 26060, missing 7; `wake_to_first_audio_ms` window1 n=2, p50 7349, p95 8109, missing 12; the other three paths n=0. Nothing was pushed to Loki or the NAS by this check.
   - The first real night with the per-path blocks in Loki is the 06:30 run on 2026-11-14 (auditing 2026-11-13). Unit 2's "one real night" starts there.
   - Not looked into: the 26 s window1 p95 on 2026-11-12 (one slow turn out of seven).

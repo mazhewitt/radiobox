@@ -76,4 +76,4 @@ affordable (~400 ms) if wanted.
 - **G1: pass** (caveats above) → 02 unblocked; promote to OpenSpec change.
 - **G3: pass** (caveats above) → 03 unblocked once 02 lands; keep default-off flag.
 - Re-run `eval/run_eval.py` against the Mac Studio endpoint
-  (`--base http://192.168.1.117:11434`) as part of 02's G2 per-quant gate.
+  (`--base http://10.83.1.117:11434`) as part of 02's G2 per-quant gate.

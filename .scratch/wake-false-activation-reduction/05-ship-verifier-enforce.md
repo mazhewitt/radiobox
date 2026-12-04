@@ -203,4 +203,4 @@ TV speech (Loki). Then set this issue to done.
 the first hour after deploy (quiet house; last `wake.capture` in Loki 11:03 UTC, pre-deploy), so the
 live smoke — `verifier_score` on an accepted wake, a `wake.verifier_rejected` span from TV speech —
 is still owed. Loki from the laptop: `aduki-nas.local` mDNS flaked again; query via
-`ssh radiobox-pi curl http://192.168.1.9:3100/...` (memory `loki-unreachable-from-laptop-query-via-pi`).
+`ssh radiobox-pi curl http://10.83.1.9:3100/...` (memory `loki-unreachable-from-laptop-query-via-pi`).

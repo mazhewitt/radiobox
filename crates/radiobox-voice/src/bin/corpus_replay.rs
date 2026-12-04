@@ -7,7 +7,7 @@
 //! The Grafana rule `corpus-replay-drift.yml` alerts on `drifted > 0` and on
 //! no line for 36 h; `env_changed` alone never alerts (decision 2026-11-14).
 //!
-//! Usage: `corpus-replay --loki-url http://192.168.1.9:3100`
+//! Usage: `corpus-replay --loki-url http://10.83.1.9:3100`
 //! A row that errors counts as drifted. If the Ollama stamp cannot be read
 //! nothing is pushed and the exit code is 1 (the 36 h absence rule covers it).
 

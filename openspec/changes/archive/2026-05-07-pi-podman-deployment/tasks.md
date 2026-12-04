@@ -1,6 +1,6 @@
 ## 1. Inventory & Host Vars
 
-- [x] 1.1 [satellite] Populate `deploy/ansible/inventory/host_vars/radiobox-pi.yml` with `ollama_base_url: "http://192.168.1.117:11434"`, `wake_enabled: "true"`, `wake_capture_device` (initially `plughw:CARD=C50,DEV=0` for the Chat 50; document override path for ReSpeaker XVF3800)
+- [x] 1.1 [satellite] Populate `deploy/ansible/inventory/host_vars/radiobox-pi.yml` with `ollama_base_url: "http://10.83.1.117:11434"`, `wake_enabled: "true"`, `wake_capture_device` (initially `plughw:CARD=C50,DEV=0` for the Chat 50; document override path for ReSpeaker XVF3800)
 - [x] 1.2 [satellite] Verify `deploy/ansible/inventory/group_vars/pi.yml` is appropriate for Podman host (already restored to original Podman-friendly state — confirm `base_packages` includes `podman`, `uidmap`, `python3`)
 - [x] 1.3 [satellite] Encrypt Pi VPN credentials into `deploy/ansible/inventory/group_vars/pi.sops.yml` (mirror the structure of `laptop_vms.sops.yml`)
 

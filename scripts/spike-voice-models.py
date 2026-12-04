@@ -11,7 +11,7 @@ to inform the next-lever decision (closed-set fast path vs smaller voice
 model).
 
 Usage:
-    OLLAMA_BASE_URL=http://192.168.1.117:11434 ./scripts/spike-voice-models.py
+    OLLAMA_BASE_URL=http://10.83.1.117:11434 ./scripts/spike-voice-models.py
     OLLAMA_BASE_URL=http://127.0.0.1:11434     ./scripts/spike-voice-models.py
     ./scripts/spike-voice-models.py --models gemma4:latest,gemma4:e4b,gemma4:e2b --runs 3
 """
@@ -32,7 +32,7 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SOUNDS = REPO_ROOT / "sounds"
 
-DEFAULT_BASE_URL = os.environ.get("OLLAMA_BASE_URL", "http://192.168.1.117:11434")
+DEFAULT_BASE_URL = os.environ.get("OLLAMA_BASE_URL", "http://10.83.1.117:11434")
 DEFAULT_MODELS = ["gemma4:latest", "gemma4:e4b", "gemma4:e2b"]
 KEEP_ALIVE = "24h"
 REQUEST_TIMEOUT_S = 120

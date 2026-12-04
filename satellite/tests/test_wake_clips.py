@@ -326,12 +326,12 @@ class TestFromEnv:
     def test_enabled_with_spool_dir(self, tmp_path, monkeypatch):
         monkeypatch.setenv("RADIOBOX_WAKE_CLIPS_DIR", str(tmp_path / "c"))
         monkeypatch.setenv(
-            "RADIOBOX_WAKE_CLIPS_URL", "http://192.168.1.9:3200/wake-clips"
+            "RADIOBOX_WAKE_CLIPS_URL", "http://10.83.1.9:3200/wake-clips"
         )
         monkeypatch.setenv("RADIOBOX_WAKE_CLIPS_MAX_MB", "50")
         spool = wake_clips.from_env()
         assert spool is not None
-        assert spool.upload_url == "http://192.168.1.9:3200/wake-clips"
+        assert spool.upload_url == "http://10.83.1.9:3200/wake-clips"
         assert spool.max_spool_bytes == 50 * 1024 * 1024
 
 

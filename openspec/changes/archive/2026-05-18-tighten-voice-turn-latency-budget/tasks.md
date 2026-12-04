@@ -62,7 +62,7 @@
   - Initial run vs laptop-captured fixture: **2/55 drifts** on boundary garbled-ASR utterances. Both were nondeterminism between laptop Ollama and Mac Studio Ollama on the same model+quant, not a code regression.
     - `"for 10 minutes."` — Mac Studio routed to `start_timer`, matching v1 (laptop routed `(no tool call)`). Mac Studio is **more correct** here than laptop.
     - `"play the news and weather."` — Mac Studio routed to `play_audio` (laptop matches v1's `weather_query`). Ambiguous utterance; new path honours the literal "play" verb.
-  - **Resolution**: recaptured the in-tree fixture against Mac Studio Ollama (the actual production target). Re-ran with `OLLAMA_BASE_URL=http://192.168.1.117:11434`: **55/55 baseline match** and **9/9 v1 divergences** explicitly justified in `KNOWN_V1_DIVERGENCES` (was 8; added the "play the news and weather" entry).
+  - **Resolution**: recaptured the in-tree fixture against Mac Studio Ollama (the actual production target). Re-ran with `OLLAMA_BASE_URL=http://10.83.1.117:11434`: **55/55 baseline match** and **9/9 v1 divergences** explicitly justified in `KNOWN_V1_DIVERGENCES` (was 8; added the "play the news and weather" entry).
   - Harness doc updated to make clear the fixture is pinned to the deployed Mac Studio endpoint; running against laptop Ollama is a known-noisy sanity check.
 - [x] 3.12 Record before/after numbers in this tasks.md.
   - Done inline on 3.10. Summary: scoped p50 4249 → 1023 ms (−76%, 4.1× speedup); aggregator p50 4249 → 4206 ms (essentially unchanged, as designed).
