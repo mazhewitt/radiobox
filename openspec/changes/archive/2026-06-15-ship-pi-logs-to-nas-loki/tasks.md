@@ -8,7 +8,7 @@
 
 ## 2. Pi shipping agent (Grafana Alloy via Quadlet/Ansible)
 
-- [x] 2.1 Add Alloy config + endpoint vars to `group_vars/all.yml` (image vars, default-off flag) + `group_vars/pi.yml` (`loki_endpoint: http://192.168.1.9:3100`, default-on flag, label/max-age knobs)
+- [x] 2.1 Add Alloy config + endpoint vars to `group_vars/all.yml` (image vars, default-off flag) + `group_vars/pi.yml` (`loki_endpoint: http://10.83.1.9:3100`, default-on flag, label/max-age knobs)
 - [x] 2.2 Create the Alloy River config template (`config.alloy.j2`: `loki.source.journal` reading `/var/log/journal`, `loki.relabel` keeping `host`+`unit`, `loki.write` → Loki with bounded WAL/retry)
 - [x] 2.3 Add `roles/env_rendering/templates/alloy.env.j2` (+ `config.alloy.j2`) and wire it into `env_rendering` (render tasks gated on `log_shipping_enabled` + `restart alloy` handler)
 - [x] 2.4 Create `roles/quadlet_install/templates/radiobox-alloy.container.j2` (+ `radiobox-alloy-data.volume.j2`) — `Network=host`, ro mounts of `/var/log/journal`, `/run/log/journal`, `/etc/machine-id`, `Restart=on-failure` + StartLimit storm-guard; install + teardown-when-disabled tasks + handler

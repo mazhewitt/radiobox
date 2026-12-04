@@ -9,7 +9,7 @@
 # poll requests via ntfy.sh, which only iOS needs; the only subscriber is
 # Android).
 
-base-url: "http://192.168.1.9:3300"
+base-url: "http://10.83.1.9:3300"
 listen-http: ":80"
 
 # Auth DB + message cache live on the ntfy-data named volume.

@@ -8,7 +8,7 @@ ansible_user: "{{ lookup('env', 'RADIOBOX_PI_SSH_USER') | default('mazhewitt', t
 
 # Ollama LAN endpoint — REQUIRED for orchestrator LLM features.
 # Mac Studio is the only off-Pi runtime dependency.
-ollama_base_url: "http://192.168.1.117:11434"
+ollama_base_url: "http://10.83.1.117:11434"
 # Voice intent model: inherit the canonical project default from
 # orchestrator.env.j2 (`gemma4:e4b-nvfp4`). Mac Studio has this model
 # pulled as of 2026-05-17; no per-host override needed.

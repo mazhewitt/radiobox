@@ -20,7 +20,7 @@ anything, self-recovered within ~3 minutes.
 ## Evidence (Loki + Mac Studio ASR logs, 2026-07-21)
 
 - `voice.asr` spans: both turns `ok:false`, `dur_ms≈1502`,
-  `timeout_ms=1500`, url `http://192.168.1.117:8645` — the orchestrator's
+  `timeout_ms=1500`, url `http://10.83.1.117:8645` — the orchestrator's
   fast-path deadline expired.
 - ASR server (`co.radiobox.asr-server` LaunchDaemon) was **up and healthy
   throughout**: its 2-minute blank-audio health pings ran ~330 ms before,

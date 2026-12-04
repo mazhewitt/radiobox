@@ -108,7 +108,7 @@ The Pi orchestrator SHALL call out to the Ollama instance on the Mac Studio (the
 
 #### Scenario: Orchestrator config points at Mac Studio Ollama
 - **WHEN** the deploy has rendered `/etc/radiobox/orchestrator.env` on the Pi
-- **THEN** `OLLAMA_BASE_URL` resolves to the Mac Studio LAN IP (`192.168.1.117:11434` or the operator's overriding host_var)
+- **THEN** `OLLAMA_BASE_URL` resolves to the Mac Studio LAN IP (`10.83.1.117:11434` or the operator's overriding host_var)
 - **AND** `curl -s $OLLAMA_BASE_URL/api/tags` from the Pi returns a 200 response listing installed models
 
 #### Scenario: Pi has no dependency on the UTM VM at runtime

@@ -37,9 +37,9 @@
 - [x] 5.1 In `deploy/ansible/roles/env_rendering/templates/orchestrator.env.j2`, `RADIOBOX_VOICE_MODEL` default flipped from `gemma4:e4b` to `gemma4:e4b-nvfp4`.
 - [x] 5.2 Removed the `RADIOBOX_ASR_ENABLED=...` line; updated the comment above to note ASR is mandatory and the orchestrator fails fast at boot when `RADIOBOX_ASR_URL` is unset. Template no longer supplies a `127.0.0.1:8645` default for `RADIOBOX_ASR_URL` — inventory must set it.
 - [x] 5.3 `RADIOBOX_ASR_FALLBACK` template default changed from `gemma_audio` to `error`.
-- [x] 5.4 Pi `radiobox_asr_url` was already set in `group_vars/pi.yml` (`http://192.168.1.117:8645`, Mac Studio). Removed `radiobox_asr_enabled` from `group_vars/pi.yml`; switched `radiobox_asr_fallback` there from `gemma_audio` to `error`. `host_vars/radiobox-pi.yml` carries no ASR keys; values inherit from group_vars (verified via `ansible-inventory --host radiobox-pi`).
+- [x] 5.4 Pi `radiobox_asr_url` was already set in `group_vars/pi.yml` (`http://10.83.1.117:8645`, Mac Studio). Removed `radiobox_asr_enabled` from `group_vars/pi.yml`; switched `radiobox_asr_fallback` there from `gemma_audio` to `error`. `host_vars/radiobox-pi.yml` carries no ASR keys; values inherit from group_vars (verified via `ansible-inventory --host radiobox-pi`).
 - [x] 5.5 Deleted the `radiobox_voice_model: "gemma4:e4b-nvfp4"` override + comment block from `host_vars/radiobox-vm.yml`. UTM `ollama_base_url` retained. Removed `radiobox_asr_enabled` from `group_vars/laptop_vms.yml`; switched `radiobox_asr_fallback` there from `gemma_audio` to `error`.
-- [x] 5.6 Rendered template via Jinja2 for both hosts. Pi resolves to `RADIOBOX_VOICE_MODEL=gemma4:e4b-nvfp4`, `RADIOBOX_ASR_URL=http://192.168.1.117:8645`, `RADIOBOX_ASR_FALLBACK=error`. UTM resolves the same model with `RADIOBOX_ASR_URL=http://192.168.64.1:8645`, `RADIOBOX_ASR_FALLBACK=error`. No `RADIOBOX_ASR_ENABLED` line in either output.
+- [x] 5.6 Rendered template via Jinja2 for both hosts. Pi resolves to `RADIOBOX_VOICE_MODEL=gemma4:e4b-nvfp4`, `RADIOBOX_ASR_URL=http://10.83.1.117:8645`, `RADIOBOX_ASR_FALLBACK=error`. UTM resolves the same model with `RADIOBOX_ASR_URL=http://192.168.64.1:8645`, `RADIOBOX_ASR_FALLBACK=error`. No `RADIOBOX_ASR_ENABLED` line in either output.
 
 ## 6. Pi → Mac Studio ASR preflight
 

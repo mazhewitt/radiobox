@@ -565,9 +565,9 @@ Final gate: RED environment. Preflight all OK (VM ssh, podman machine, ASR :8645
 
 ## Comments — 2026-11-14 (scratch-loop measurement)
 
-Loki is reachable via `ssh radiobox-pi` (NAS Loki 3.4.2 at http://192.168.1.9:3100, ready). A single query_range over the full 6 weeks is rejected (limit 30d1h), so I used 7-day instant queries evaluated at each week end, at 00:00 UTC. Command shape, with one run per pattern P in {resolver.mpv.respawn, playback_exited, playback_failed_to_start} and per end date E in {2026-09-16, 09-23, 09-30, 10-07, 10-14, 10-21}:
+Loki is reachable via `ssh radiobox-pi` (NAS Loki 3.4.2 at http://10.83.1.9:3100, ready). A single query_range over the full 6 weeks is rejected (limit 30d1h), so I used 7-day instant queries evaluated at each week end, at 00:00 UTC. Command shape, with one run per pattern P in {resolver.mpv.respawn, playback_exited, playback_failed_to_start} and per end date E in {2026-09-16, 09-23, 09-30, 10-07, 10-14, 10-21}:
 
-ssh radiobox-pi "curl -sG http://192.168.1.9:3100/loki/api/v1/query --data-urlencode 'query=sum(count_over_time({unit=\"radiobox-resolver.service\"} |= \"P\" [7d]))' --data-urlencode time=<epoch of E 00:00Z>"
+ssh radiobox-pi "curl -sG http://10.83.1.9:3100/loki/api/v1/query --data-urlencode 'query=sum(count_over_time({unit=\"radiobox-resolver.service\"} |= \"P\" [7d]))' --data-urlencode time=<epoch of E 00:00Z>"
 
 I repeated this with `{unit=~"radiobox-.+"}` and `sum by (unit)` to cover every Radiobox unit. I also ran a 30-day regex sweep, `(?i)playback.?(exited|failed)|failed.to.start`, over all Radiobox units.
 

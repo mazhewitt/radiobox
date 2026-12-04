@@ -1,4 +1,4 @@
-# Radiobox central log store — Loki + Grafana on aduki-nas (192.168.1.9).
+# Radiobox central log store — Loki + Grafana on aduki-nas (10.83.1.9).
 #
 # Source of truth for the Synology Container Manager "Project" (DSM → Container
 # Manager → Project → Create → import this file). Synology projects are managed
@@ -19,7 +19,7 @@ services:
     container_name: radiobox-loki
     restart: unless-stopped
     # LAN-only: bind the push/query API to the NAS LAN address. The Pi reaches
-    # this at http://192.168.1.9:3100. No auth (auth_enabled: false in config);
+    # this at http://10.83.1.9:3100. No auth (auth_enabled: false in config);
     # acceptable on the trusted home LAN, documented as a revisit-before-exposure
     # non-goal in README.md.
     ports:

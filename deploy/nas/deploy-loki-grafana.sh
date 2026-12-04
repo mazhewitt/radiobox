@@ -29,20 +29,20 @@
 # Env overrides:
 #   NAS_HOST   (default aduki-nas)      NAS_USER (default $USER)
 #   NAS_PATH   (default /volume1/docker/radiobox-loki-grafana)
-#   LOKI_URL   (default http://192.168.1.9:3100)
-#   GRAFANA_URL(default http://192.168.1.9:3000)
-#   NTFY_URL   (default http://192.168.1.9:3300)
+#   LOKI_URL   (default http://10.83.1.9:3100)
+#   GRAFANA_URL(default http://10.83.1.9:3000)
+#   NTFY_URL   (default http://10.83.1.9:3300)
 set -euo pipefail
 
-# Defaults match the deployed NAS: SSH as adukiman@192.168.1.9, the same host the
+# Defaults match the deployed NAS: SSH as adukiman@10.83.1.9, the same host the
 # Loki/Grafana ports below live on. `aduki-nas` resolves for some hosts but not
 # all, so the IP is the reliable default.
-NAS_HOST="${NAS_HOST:-192.168.1.9}"
+NAS_HOST="${NAS_HOST:-10.83.1.9}"
 NAS_USER="${NAS_USER:-adukiman}"
 NAS_PATH="${NAS_PATH:-/volume1/docker/radiobox-loki-grafana}"
-LOKI_URL="${LOKI_URL:-http://192.168.1.9:3100}"
-GRAFANA_URL="${GRAFANA_URL:-http://192.168.1.9:3000}"
-NTFY_URL="${NTFY_URL:-http://192.168.1.9:3300}"
+LOKI_URL="${LOKI_URL:-http://10.83.1.9:3100}"
+GRAFANA_URL="${GRAFANA_URL:-http://10.83.1.9:3000}"
+NTFY_URL="${NTFY_URL:-http://10.83.1.9:3300}"
 SRC_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/loki-grafana" && pwd)"
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 SSH="ssh -o ConnectTimeout=8 ${NAS_USER}@${NAS_HOST}"

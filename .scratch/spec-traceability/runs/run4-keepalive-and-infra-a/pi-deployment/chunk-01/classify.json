@@ -216,7 +216,7 @@
      "line": 11
     }
    ],
-   "reason": "OLLAMA_BASE_URL is rendered from the Pi host_var 192.168.1.117:11434; the live curl 200 is not testable offline.",
+   "reason": "OLLAMA_BASE_URL is rendered from the Pi host_var 10.83.1.117:11434; the live curl 200 is not testable offline.",
    "test_surface": "deploy/_lib/tests/test_group_vars_layering.py",
    "unproven": "That the Pi host_var resolves to the Mac Studio address in the rendered env."
   },

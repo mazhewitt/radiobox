@@ -12,7 +12,7 @@
 //! Needs a live Ollama with the prod model resident — skipped by default,
 //! same discipline as `corpus_replay.rs`. Run with:
 //!     RADIOBOX_RUN_HELP_CLOSED_LOOP=1 \
-//!         OLLAMA_BASE_URL=http://192.168.1.117:11434 \
+//!         OLLAMA_BASE_URL=http://10.83.1.117:11434 \
 //!         RADIOBOX_VOICE_MODEL=gemma4:e4b-nvfp4 \
 //!         cargo test -p radiobox-voice --test help_closed_loop -- --nocapture
 

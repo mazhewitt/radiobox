@@ -88,7 +88,7 @@
 ## 9. Empirical backfill acceptance (mandatory, run from the laptop)
 
 - [x] 9.1 Backfill 2026-07-24 against real Loki
-      (`http://192.168.1.9:3100`) + the locally-cached clip corpus and
+      (`http://10.83.1.9:3100`) + the locally-cached clip corpus and
       transcripts cache.
 - [x] 9.2 Compare against `.scratch/archive/voice-turn-failures-2026-07-24/`:
       all 10 named failures (F1-F10) present with defensible buckets;

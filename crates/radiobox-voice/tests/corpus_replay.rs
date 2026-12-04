@@ -20,7 +20,7 @@
 //!
 //! Skipped by default. Run with:
 //!     RADIOBOX_RUN_CORPUS_REPLAY=1 \
-//!         OLLAMA_BASE_URL=http://192.168.1.117:11434 \
+//!         OLLAMA_BASE_URL=http://10.83.1.117:11434 \
 //!         RADIOBOX_VOICE_MODEL=gemma4:e4b-nvfp4 \
 //!         cargo test -p radiobox-voice --test corpus_replay -- --nocapture
 //!
@@ -32,7 +32,7 @@
 //! `RADIOBOX_CAPTURE_CORPUS_BASELINE=1` rewrites rows and meta together.
 //!
 //! **Production target.** The fixture's `thinkT_tool` baseline was captured
-//! against the **deployed Mac Studio Ollama** (192.168.1.117:11434) on
+//! against the **deployed Mac Studio Ollama** (10.83.1.117:11434) on
 //! `gemma4:e4b-nvfp4` — that's the instance the Pi orchestrator actually
 //! hits at runtime. Running this harness against laptop Ollama on the same
 //! quant produces 1–2 row drifts on boundary-case garbled-ASR utterances

@@ -32,7 +32,7 @@ The `image_delivery` role already runs `podman build --platform=linux/arm64`. Th
 The `image_delivery` role probes for `/dev/snd` on the target and sets `_audio_device_directive` and `_wake_audio_group_directive` accordingly. The `quadlet_install` template renders these into the wakeword and piper Quadlets. The Pi's USB mic (Chat 50 today, ReSpeaker XVF3800 when it arrives) appears as part of `/dev/snd` and gets passed through. No code changes needed.
 
 **Pi `host_vars/radiobox-pi.yml` carries the Pi-specific config**
-- `ollama_base_url`: `http://192.168.1.117:11434` (Mac Studio, the only remote service)
+- `ollama_base_url`: `http://10.83.1.117:11434` (Mac Studio, the only remote service)
 - `wake_capture_device`: ALSA device string for the connected mic (e.g. `plughw:CARD=C50,DEV=0` for the Chat 50, or via the udev-rule symlink once that's in place)
 - `wake_enabled`: `"true"`
 - VPN credentials: same SOPS pattern as UTM, but in Pi-specific encrypted vars

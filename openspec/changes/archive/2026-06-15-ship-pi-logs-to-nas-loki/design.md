@@ -2,7 +2,7 @@
 
 Every Pi service runs as a Podman Quadlet container under systemd with no file logging — all output goes to `stdout`/`stderr` → journald. The Python wakeword service logs via `logging` to stderr (`satellite/src/wakeword.py:2201`), emitting `wake detected … confidence=%.3f` and structured `wake_confidence` fields; `span.py` emits `radiobox.span/v1` JSON lines to stderr. A prior change (`8c91aa4`) overrode Raspberry Pi OS's `Storage=volatile` with a persistent journald drop-in (`Storage=persistent`, `MaxRetentionSec=1month`, `SystemMaxUse=4G`), so logs now survive reboot for ~30 days — but only on the Pi's SD card, reachable only via `journalctl`.
 
-`aduki-nas` (192.168.1.9) is a Synology with Container Manager (Docker) available. The Pi reaches it over the LAN. Deployment is Ansible-driven: Quadlet `.container.j2` templates under `roles/quadlet_install`, env files via `roles/env_rendering`, images via `roles/image_delivery`, and post-deploy assertions via `roles/verification`.
+`aduki-nas` (10.83.1.9) is a Synology with Container Manager (Docker) available. The Pi reaches it over the LAN. Deployment is Ansible-driven: Quadlet `.container.j2` templates under `roles/quadlet_install`, env files via `roles/env_rendering`, images via `roles/image_delivery`, and post-deploy assertions via `roles/verification`.
 
 ## Goals / Non-Goals
 

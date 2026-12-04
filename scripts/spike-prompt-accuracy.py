@@ -11,7 +11,7 @@ Each (prompt × case) pair runs N times because the underlying failure is
 non-deterministic — a one-shot result tells us nothing.
 
 Usage:
-    OLLAMA_BASE_URL=http://192.168.1.117:11434 ./scripts/spike-prompt-accuracy.py
+    OLLAMA_BASE_URL=http://10.83.1.117:11434 ./scripts/spike-prompt-accuracy.py
     ./scripts/spike-prompt-accuracy.py --runs 5 --prompts original,fewshot
     ./scripts/spike-prompt-accuracy.py --cases all --runs 3
 """
@@ -30,7 +30,7 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SOUNDS = REPO_ROOT / "sounds"
 
-DEFAULT_BASE_URL = os.environ.get("OLLAMA_BASE_URL", "http://192.168.1.117:11434")
+DEFAULT_BASE_URL = os.environ.get("OLLAMA_BASE_URL", "http://10.83.1.117:11434")
 MODEL = "gemma4:e4b"
 KEEP_ALIVE = "24h"
 REQUEST_TIMEOUT_S = 120

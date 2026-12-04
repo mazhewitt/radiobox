@@ -210,7 +210,7 @@ five should-fixes, all addressed before landing (full detail in
 ## Empirical acceptance — 2026-07-24 backfill vs. the manual audit
 
 Run from the laptop (Apple silicon) against real Loki
-(`http://192.168.1.9:3100`) and the locally-cached 2026-07-24 clip corpus +
+(`http://10.83.1.9:3100`) and the locally-cached 2026-07-24 clip corpus +
 transcripts cache (`--no-push-metrics` off, i.e. metrics *were* pushed,
 labelled `source="backfill"`; report pushed to the NAS via the same
 tar-over-ssh transport used for the clip pull):

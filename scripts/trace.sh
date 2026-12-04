@@ -89,7 +89,7 @@ case "$TARGET" in
     PI_HOST_NAME="${RADIOBOX_PI_HOST:-radiobox-pi}"
     PI_SSH="${PI_USER}@${PI_HOST_NAME}"
     MS_USER="${MACSTUDIO_USER:-mazhewitt}"
-    MS_HOST_NAME="${MACSTUDIO_HOST:-192.168.1.117}"
+    MS_HOST_NAME="${MACSTUDIO_HOST:-10.83.1.117}"
     MS_SSH="${MS_USER}@${MS_HOST_NAME}"
 
     echo "tracing pi: ${PI_SSH} (orchestrator/wakeword/piper/resolver) + ${MS_SSH} (ASR)"

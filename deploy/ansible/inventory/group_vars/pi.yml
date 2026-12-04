@@ -29,7 +29,7 @@ xvf3800_init_masked_pipewire_units:
 # deploy/nas/loki-grafana/README.md for the LAN-only posture). The on-Pi
 # persistent journal (commit 8c91aa4) stays as the fast local fallback.
 log_shipping_enabled: true
-loki_endpoint: "http://192.168.1.9:3100"
+loki_endpoint: "http://10.83.1.9:3100"
 # Loki stream-label knobs. `host` + `unit` are kept from journal metadata by the
 # Alloy relabel rules; `log_shipping_job` is the static `job` label every stream
 # carries (queried as {job="systemd-journal"} in Grafana / the span exporter).
@@ -48,7 +48,7 @@ log_shipping_journal_max_age: "12h"
 # posture as Loki. The local spool is byte-bounded so a NAS outage can never
 # fill the SD card.
 wake_clips_enabled: true
-wake_clips_endpoint: "http://192.168.1.9:3200/wake-clips"
+wake_clips_endpoint: "http://10.83.1.9:3200/wake-clips"
 
 # Second-stage wake verifier, enforced from day one (decision 2026-10-01, 05).
 # env_rendering copies the dated weights from deploy/satellite/models/ to this
@@ -80,7 +80,7 @@ base_packages:
 # fails if `radiobox_asr_url` is unset. `radiobox_asr_fallback: error` makes
 # ASR-unreachable surface as a Piper error TTS (5xx to satellite) instead of
 # silently routing audio to the LLM (path removed).
-radiobox_asr_url: "http://192.168.1.117:8645"
+radiobox_asr_url: "http://10.83.1.117:8645"
 # Bumped from 500ms 2026-05-18 after live Pi observation: Whisper-base.en on
 # `radiobox_asr_timeout_ms` is NOT set here — it is a single shared value in
 # group_vars/all.yml (3000 ms), which carries the full history and the note
