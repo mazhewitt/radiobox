@@ -82,7 +82,7 @@ radiobox_turn_audit_report_root: "/usr/local/var/radiobox/turn-audit/reports"
 radiobox_turn_audit_transcripts_cache: "{{ radiobox_turn_audit_clip_cache_root }}/transcripts-cache.json"
 radiobox_turn_audit_log_dir: "/usr/local/var/log"
 radiobox_turn_audit_nas_host: "adukiman@aduki-nas.local"
-radiobox_turn_audit_loki_url: "http://192.168.1.9:3100"
+radiobox_turn_audit_loki_url: "http://10.83.1.9:3100"
 
 # ~06:30 nightly, well after the day rolls over on the NAS wake-clips
 # corpus and comfortably before anyone's up to notice a slow run.

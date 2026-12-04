@@ -57,7 +57,7 @@ Every Pi service is a Podman Quadlet container logging stdout/stderr → journal
 persistent for ~30d on-box by commit `8c91aa4`). A new **Grafana Alloy** container
 (`radiobox-alloy`, gated on `log_shipping_enabled`) tails the whole journal
 (`loki.source.journal`) and pushes every unit to **Loki** on `aduki-nas`
-(`192.168.1.9:3100`), labelled by `host` + `unit`. Provisioned through the existing
+(`10.83.1.9:3100`), labelled by `host` + `unit`. Provisioned through the existing
 Ansible model (`env_rendering` renders `alloy.env` + `config.alloy`; `quadlet_install`
 installs the unit; `image_delivery` pulls the upstream image; `verification` asserts
 end-to-end delivery). LAN-only, no auth — see the NAS README. No Pi application code

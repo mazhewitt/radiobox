@@ -10,7 +10,7 @@ Reporter: mazda (called out as a follow-up in `tighten-voice-turn-latency-budget
 regression test gated by `RADIOBOX_RUN_CORPUS_REPLAY=1`. The in-tree
 fixture's `thinkT_tool` baseline is pinned to the **deployed Mac Studio
 Ollama** on `gemma4:e4b-nvfp4` (confirmed 2026-05-18: 55/55 reproduces
-against `OLLAMA_BASE_URL=http://192.168.1.117:11434`). Running against
+against `OLLAMA_BASE_URL=http://10.83.1.117:11434`). Running against
 laptop Ollama on the same model+quant produces 1–2 boundary-row drifts
 due to kernel/instance nondeterminism at the precision floor.
 
@@ -239,7 +239,7 @@ Mutation: 3 mutations in the diff, all red. Gate: `make test-local` EXIT=0. Rebu
 ### 2026-11-14 (Claude, deploy and fix approved by Maz) — Studio deploy, push blocked by macOS, fixed
 
 - First `make deploy-macstudio` (20:21 CET, tree at `8617d5ac`, exit 0) installed the job. `launchctl kickstart` ran the replay clean (`drifted=0 env_changed=false ollama=0.40.15 digest=64af8205368d`) but exited 1: `loki push: error sending request`.
-- Cause, verified: macOS local-network privacy. A freshly built, ad-hoc-signed binary run as a user gets EHOSTUNREACH (errno 65) connecting to `192.168.1.9:3100`; loopback works; the same binary run as root connects. `curl` and the turn audit's Python are not affected. A 10-line `TcpStream::connect` probe reproduced it outside the job.
+- Cause, verified: macOS local-network privacy. A freshly built, ad-hoc-signed binary run as a user gets EHOSTUNREACH (errno 65) connecting to `10.83.1.9:3100`; loopback works; the same binary run as root connects. `curl` and the turn audit's Python are not affected. A 10-line `TcpStream::connect` probe reproduced it outside the job.
 - Decision (Maz, 2026-11-14, chosen from three options): "Run the job as root (Recommended)".
 - Fix `f4aca4fb`: the LaunchDaemon has no `UserName`; the binary is root:wheel at `/usr/local/bin/radiobox-corpus-replay` (next to the ASR server); the role removes the first deploy's `/usr/local/radiobox/corpus-replay`. Two new tests in `deploy/_lib/tests/test_corpus_replay_plist_path.py` were red first. `make test-local` exit 0.
 - Second deploy (22:25 CET, clean tree at `f4aca4fb`, exit 0), then `launchctl kickstart`: last exit code 0, and Loki has `{job="corpus-replay"} drifted=0 env_changed=false ollama=0.40.15 digest=64af8205368d` at 22:26.

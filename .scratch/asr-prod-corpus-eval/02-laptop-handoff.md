@@ -64,7 +64,7 @@ What changed that the VM legs exercise:
 ## Not your job (on the Studio)
 
 - `make deploy-macstudio`. The laptop has historically been unable to ssh to
-  the Studio (192.168.1.117:22 times out), and the last green
+  the Studio (10.83.1.117:22 times out), and the last green
   `deploy-macstudio` ran on the Studio itself (it needs `ssh-add` there). Maz
   runs it from a clean `jj workspace` on the Studio after you report green.
 - Archiving the OpenSpec change (after the deploy is verified).

@@ -1,5 +1,5 @@
 # PROVENANCE
-# Journal lines: REAL, from Loki on aduki-nas (192.168.1.9:3100).
+# Journal lines: REAL, from Loki on aduki-nas (10.83.1.9:3100).
 #   query {unit="radiobox-librespot.service"}, range 2026-07-09T12:00Z..23:00Z
 #   The 15:57:10Z close is followed in production by NOTHING until 16:59:34Z
 #   (62 min later), when a poke to the dead socket forced a reconnect.

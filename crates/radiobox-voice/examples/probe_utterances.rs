@@ -5,7 +5,7 @@
 //! nondeterminism family) without paying for a full corpus replay.
 //!
 //! Usage:
-//!   OLLAMA_BASE_URL=http://192.168.1.117:11434 \
+//!   OLLAMA_BASE_URL=http://10.83.1.117:11434 \
 //!   RADIOBOX_VOICE_MODEL=gemma4:e4b-nvfp4 \
 //!   PROBE_UTTS="What's playing?|play the news and weather." PROBE_N=5 \
 //!     cargo run -p radiobox-voice --example probe_utterances

@@ -24,10 +24,10 @@ deploy/nas/loki-grafana/
 
 | Service | Port | Who connects |
 |---|---|---|
-| Loki    | `192.168.1.9:3100` | the Pi's Alloy (push) + Grafana (query) |
-| Grafana | `192.168.1.9:3000` | the operator (browser) |
-| Wake-clips receiver | `192.168.1.9:3200` | the Pi's wakeword service (PUT one WAV per wake) |
-| ntfy    | `192.168.1.9:3300` | Grafana (publish, in-project as `http://ntfy`) + the phone (subscribe, over WireGuard) |
+| Loki    | `10.83.1.9:3100` | the Pi's Alloy (push) + Grafana (query) |
+| Grafana | `10.83.1.9:3000` | the operator (browser) |
+| Wake-clips receiver | `10.83.1.9:3200` | the Pi's wakeword service (PUT one WAV per wake) |
+| ntfy    | `10.83.1.9:3300` | Grafana (publish, in-project as `http://ntfy`) + the phone (subscribe, over WireGuard) |
 
 Loki runs with `auth_enabled: false` and **no TLS** — acceptable on the trusted
 home LAN, where the only sender is the Pi. The Grafana login is the only gate on
@@ -64,8 +64,8 @@ write-only `grafana` publisher and a read-only `phone` subscriber on topic
 
 ### Confirm it's up
 
-- Loki ready: `curl http://192.168.1.9:3100/ready` → `ready` (HTTP 200).
-- Grafana: browse `http://192.168.1.9:3000`, log in, confirm **Connections →
+- Loki ready: `curl http://10.83.1.9:3100/ready` → `ready` (HTTP 200).
+- Grafana: browse `http://10.83.1.9:3000`, log in, confirm **Connections →
   Data sources → Loki** is present (green "Data source is working"), and the
   **Radiobox → Wake Confidence** dashboard loads.
 - Once the Pi's Alloy is deployed (`deploy/ansible`), logs appear under
@@ -226,7 +226,7 @@ the rule fire within one 15-min evaluation, e.g.:
 ```sh
 # one synthetic failure line (repeat 3×, vary the ts)
 TS=$(date +%s%N)
-curl -s -H 'Content-Type: application/json' http://192.168.1.9:3100/loki/api/v1/push -d @- <<EOF
+curl -s -H 'Content-Type: application/json' http://10.83.1.9:3100/loki/api/v1/push -d @- <<EOF
 {"streams":[{"stream":{"job":"systemd-journal","host":"radiobox-pi","unit":"radiobox-orchestrator.service","synthetic":"fire-drill"},"values":[["${TS}","INFO radiobox_orchestrator::on_demand: on-demand ranked: candidate selected rank_path=\"fallback_no_opinion\" chosen_programme_id=m001n1q3 chosen_title=PM chosen_index=0 below_min_plausible=false confirm_trigger=\"no_opinion\" llm_reason=None ollama_err=Some(\"connection refused\") query=fire drill"]]}]}
 EOF
 ```
@@ -245,7 +245,7 @@ because the match was made by sound.
 
 ```sh
 TS=$(date +%s%N)
-curl -s -H 'Content-Type: application/json' http://192.168.1.9:3100/loki/api/v1/push -d @- <<EOF
+curl -s -H 'Content-Type: application/json' http://10.83.1.9:3100/loki/api/v1/push -d @- <<EOF
 {"streams":[{"stream":{"job":"systemd-journal","host":"radiobox-pi","unit":"radiobox-orchestrator.service","synthetic":"fire-drill"},"values":[["${TS}","INFO radiobox_orchestrator::on_demand: on-demand ranked: candidate selected rank_path=\"llm_ranked\" chosen_programme_id=p02nrss1 chosen_title=More or Less chosen_index=0 below_min_plausible=false confirm_trigger=\"phonetic\" llm_reason=Some(\"closest match\") ollama_err=None query=fire drill phonetic"]]}]}
 EOF
 ```
@@ -263,7 +263,7 @@ required prefix inside the quotes. This line proves it:
 
 ```sh
 TS=$(date +%s%N)
-curl -s -H 'Content-Type: application/json' http://192.168.1.9:3100/loki/api/v1/push -d @- <<EOF
+curl -s -H 'Content-Type: application/json' http://10.83.1.9:3100/loki/api/v1/push -d @- <<EOF
 {"streams":[{"stream":{"job":"systemd-journal","host":"radiobox-pi","unit":"radiobox-orchestrator.service","synthetic":"fire-drill"},"values":[["${TS}","INFO radiobox_orchestrator::on_demand: on-demand ranked: candidate selected rank_path=\"deterministic_clear\" chosen_programme_id=b006qnmr chosen_title=Desert Island Discs chosen_index=0 below_min_plausible=false confirm_trigger=\"no_opinion\" llm_reason=None ollama_err=None query=fire drill prefix probe"]]}]}
 EOF
 ```
@@ -451,9 +451,9 @@ Compose interpolation eats `$`: write each `$` in a bcrypt hash as `$$`, or
 keep the single-quoted form above in the `.env`. The ACL
 (`grafana:radiobox-alerts:wo`, `phone:radiobox-alerts:ro`) is declared in
 `server.yml`. Re-import/redeploy the project, then subscribe the phone's ntfy app
-to `http://192.168.1.9:3300/radiobox-alerts` as user `phone`. Check:
-`curl -fsS http://192.168.1.9:3300/v1/health`, and an unauthenticated
-`curl -d test http://192.168.1.9:3300/radiobox-alerts` must be refused (403).
+to `http://10.83.1.9:3300/radiobox-alerts` as user `phone`. Check:
+`curl -fsS http://10.83.1.9:3300/v1/health`, and an unauthenticated
+`curl -d test http://10.83.1.9:3300/radiobox-alerts` must be refused (403).
 Fire drill: use the ranker-probe drill or the archive-freshness drill below and
 confirm the firing and the resolved message both arrive as readable text.
 
@@ -483,7 +483,7 @@ a NAS outage loses nothing until the spool budget overflows (oldest first).
 
 Apply on the NAS: re-import/build the project (the service builds from
 `wake-clips/Dockerfile`, stdlib-only). Confirm with
-`curl http://192.168.1.9:3200/ready` → `ok`.
+`curl http://10.83.1.9:3200/ready` → `ok`.
 
 > **Synology firewall:** the DSM firewall allows 3100 via the "loki" rule
 > but blocks new ports by default — verified 2026-07-11: the Pi got 200

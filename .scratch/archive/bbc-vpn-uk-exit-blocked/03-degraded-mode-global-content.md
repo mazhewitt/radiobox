@@ -287,7 +287,7 @@ disproved it.
 
 ### Follow-on 2 measurement: catalog-miss while degraded (2026-09-23, 60 days of Pi logs)
 
-**Method.** All queries were read-only LogQL `query_range` calls against NAS Loki, run from the Pi (`ssh radiobox-pi curl http://192.168.1.9:3100/loki/api/v1/query_range`) and filtered by `unit=` label.
+**Method.** All queries were read-only LogQL `query_range` calls against NAS Loki, run from the Pi (`ssh radiobox-pi curl http://10.83.1.9:3100/loki/api/v1/query_range`) and filtered by `unit=` label.
 - **Range:** 2026-07-25 05:29 UTC to 2026-09-23 05:29 UTC (epoch 1784962149–1790146149). Queries ran in chunks of 30 days or less, because Loki rejects ranges over 30d1h.
 - **Degraded windows:** every `{unit="radiobox-resolver.service"} |= "vpn readiness"` line, fetched in 12 h chunks. A change in the pino `hostname` marks a container restart. This line has only existed since 2026-09-21 01:14 UTC (d77d2fbf). Before that, a window shows up only through gate hits, counted over all 60 days: `vpn_unavailable`, `"degraded":true` (with `"degraded":false` as a control), `"statusCode":503`, the status-code distribution of `request completed`, and orchestrator `(?i)UK connection is down|vpn_unavailable|geo.?blocked`.
 - **Turns in windows:**
