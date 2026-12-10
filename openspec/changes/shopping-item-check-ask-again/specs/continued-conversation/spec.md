@@ -5,11 +5,11 @@
 A follow-up window opened by the shopping item check ("I heard '<item>'. What should I add?", see `shopping-list-write`) is read without the classifier, the follow-up decider, the skill picker or any language model. While it is open the microphone listens without a wake word, so the reply SHALL be read in this deterministic order, which is this window's false-trigger guard:
 
 1. A bare stop or dismissal ("stop", "never mind", "nothing") SHALL close the window and drop the held item: nothing is sent, then or later. A bare courtesy phrase ("thank you") SHALL close the window but is neither an answer nor a cancel: the held item stays and follows the no-answer rule.
-2. A reply with no word in it (silence or punctuation only) is not an answer: the window keeps listening until its deadline.
+2. A reply with no word in it (silence or punctuation only), or a reply that is ONLY hesitations or bare non-answer words, alone or repeated ("um...", "um um", "uh, um", "you.", "okay"), is not an answer: nothing is sent or spoken, the held item stays held and the window keeps listening until its deadline. Matched case-insensitively with punctuation and dots removed, the hesitations are "um", "umm", "uh", "uhh", "er", "err", "erm", "hmm", "hm", "mm", and the non-answer words are "mmm", "ah", "oh", "eh", "you" (what the recogniser writes for silence), "yes", "yeah", "yep", "okay", "ok", "right", "so", "well", "bye". A word step 1 already reads ("no" is a dismissal) keeps that meaning.
 3. A reply in the shopping-list add shape ("put cheddar on the shopping list", with or without the wake phrase) is the item as it stands.
 4. Otherwise, a reply some handler's claim takes is a command ONLY when that claim is fully resolved without a model (it carries the resolved command or result, or its handler declares its dispatch model-free): it SHALL run as a new turn in the same conversation, and the held item is not taken (it follows the no-answer rule). A keyword-only claim (a bare "BBC" or "Spotify" anywhere in the capture, whose handler would go on to a model) is NOT a command in this window: the reply goes on to steps 5 and 6.
 5. Otherwise, a reply of more than six words is not an answer: the window keeps listening until its deadline.
-6. Otherwise the reply, with one trailing full stop removed, is framed as "add <reply> to the shopping list" and is the item.
+6. Otherwise the reply, with its leading hesitations (the hesitations of step 2, only from the front) and every trailing full stop and "…" removed, is framed as "add <reply> to the shopping list" and is the item ("um, plasters." is the item "plasters").
 
 An item from step 3 or 6 SHALL be dispatched to the shopping-list handler as the item's second attempt, as a new turn in the same conversation. Because a reply captured at the very end of the window is still being transcribed when the window ends, the orchestrator SHALL keep taking this window's reply for a short grace (3 seconds) past the window it announced.
 
@@ -20,6 +20,15 @@ An item from step 3 or 6 SHALL be dispatched to the shopping-list handler as the
 - **THEN** "add cheddar to the shopping list" is dispatched to the shopping-list handler
 - **AND** neither the follow-up decider nor the skill picker is consulted
 - **AND** a reply of "put cheddar on the shopping list" is dispatched as it is
+
+#### Scenario: A hesitation is not an answer
+
+- **WHEN** the box asked about a Kev-held "plasters"
+- **AND** the reply, without a wake word, is "um..." (or "you." or "um um.")
+- **THEN** nothing is sent, nothing is spoken and no model is asked
+- **AND** "plasters" stays held and the window keeps listening
+- **AND** a later reply "plasters." in the same window is the item and is sent
+- **AND** a reply "um, plasters." is the item "plasters"
 
 #### Scenario: Stop and dismissal still close the shopping item question
 

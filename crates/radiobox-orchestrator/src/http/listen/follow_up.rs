@@ -357,13 +357,15 @@ async fn resolve_continuation(
 /// 1. stop / dismissal close the window and drop the held item; a courtesy
 ///    phrase closes it but is no answer (the held item stays for the
 ///    no-answer send);
-/// 2. no word in it: no answer, the window keeps listening;
+/// 2. no word in it, or only hesitations / bare non-answer words ("um...",
+///    "you.", "okay"): no answer, the window keeps listening;
 /// 3. already a shopping add (the shopping regex): the item, second attempt;
 /// 4. another skill's claim takes it AND is resolved without a model
 ///    (`Claim::resolved_without_model`): a command, run as a new turn; the
 ///    held item stays for the no-answer send. A keyword-only claim is not;
 /// 5. more than six words: not an answer, the window keeps listening;
-/// 6. otherwise "add <reply> to the shopping list": the item, second attempt.
+/// 6. otherwise "add <reply> to the shopping list" (leading hesitations
+///    dropped): the item, second attempt.
 #[allow(clippy::too_many_arguments)]
 async fn resolve_shopping_item_reply(
     state: &Arc<ServerState>,
@@ -401,6 +403,7 @@ async fn resolve_shopping_item_reply(
     let item = match item_reply_as_add(utterance_text) {
         Some(resolved) => Some(resolved),
         None if !utterance_text.chars().any(char::is_alphanumeric) => None,
+        None if crate::skills::shopping_item_check::is_non_answer(utterance_text) => None,
         // Only a claim fully resolved without a model is a command here: a
         // bare keyword claim ("... on BBC iPlayer") would hand open-mic
         // speech to a model, so it falls through to the word cap.

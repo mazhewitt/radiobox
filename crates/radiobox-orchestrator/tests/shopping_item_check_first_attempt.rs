@@ -139,6 +139,23 @@ async fn a_never_item_sends_nothing_and_asks_without_kev() {
     assert_eq!(body["result"]["item_check"], json!("never"), "body: {body}");
 }
 
+/// A hesitation as the item is a never-item on the first attempt: asked
+/// about, nothing sent, Kev not asked.
+#[tokio::test]
+async fn a_hesitation_as_the_item_is_a_never_item() {
+    let _guard = env_guard();
+    let h = harness(Opts {
+        kev: vec![("um", 0.99)],
+        script: vec!["add um to the shopping list."],
+        ..Opts::default()
+    })
+    .await;
+    let body = h.listen("wakeword").await;
+    assert_asked(&h, &body, "um").await;
+    assert_eq!(h.kev_asked(), Vec::<String>::new());
+    assert_eq!(body["result"]["item_check"], json!("never"), "body: {body}");
+}
+
 // spec-pending (link on archive of shopping-item-check-ask-again): shopping-list-write/kev-unavailable-sends-the-item-as-today
 #[tokio::test]
 async fn kev_unavailable_sends_the_item_as_today() {

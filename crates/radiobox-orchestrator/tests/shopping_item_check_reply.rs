@@ -210,6 +210,92 @@ async fn a_punctuation_only_reply_leaves_the_window_listening() {
     no_llm(&h);
 }
 
+/// The live case (Pi, 2026-12-09, `.scratch/shopping-list-mishearing/02`):
+/// the follow-up capture was "um..." and it was sent as the item "um..".
+/// A hesitation is not an answer: the window keeps listening, the item stays
+/// held, nothing is sent or spoken; the real reply after it is the answer.
+// spec-pending (link on archive of shopping-item-check-ask-again): continued-conversation/a-hesitation-is-not-an-answer
+#[tokio::test]
+async fn a_hesitation_reply_keeps_listening_and_the_next_reply_is_the_answer() {
+    let _guard = env_guard();
+    let h = harness(long(
+        vec!["add plasters to the shopping list.", "um...", "plasters."],
+        vec![("plasters", 0.487), ("um..", 0.24), ("um", 0.24)],
+    ))
+    .await;
+    h.listen("wakeword").await;
+    let body = h.listen("follow_up").await;
+    h.still_listening(&body).await;
+    assert_eq!(h.state.shopping_item_gate.held().unwrap().item, "plasters");
+    assert_eq!(h.sent(), Vec::<String>::new());
+    assert_eq!(h.spoken(), vec![question("plasters")], "nothing spoken for the hesitation");
+    assert_eq!(h.kev_asked(), vec!["plasters"]);
+    no_llm(&h);
+    h.listen("follow_up").await;
+    assert_eq!(h.sent(), vec!["plasters"]);
+    assert_eq!(h.saved_known(), vec!["plasters"]);
+    no_llm(&h);
+    taken(&h).await;
+}
+
+/// "you." is what the recogniser writes for silence; "um um." is a repeated
+/// hesitation. Neither is an answer.
+#[tokio::test]
+async fn a_bare_you_or_a_repeated_hesitation_keeps_listening() {
+    for reply in ["you.", "um um.", "uh, um", "okay.", "yes."] {
+        let _guard = env_guard();
+        let h = harness(long(vec![ASK, reply], vec![("chenith", 0.2)])).await;
+        h.listen("wakeword").await;
+        let body = h.listen("follow_up").await;
+        h.still_listening(&body).await;
+        assert_eq!(h.sent(), Vec::<String>::new(), "{reply}");
+        assert_eq!(h.spoken(), vec![question("chenith")], "{reply}");
+        no_llm(&h);
+    }
+}
+
+/// A Kev-held item still ends as "<item>?" when only a hesitation came.
+#[tokio::test]
+async fn after_only_a_hesitation_a_kev_held_item_still_goes_out_with_a_question_mark() {
+    let _guard = env_guard();
+    let h = harness(short(vec![ASK, "um..."], vec![("chenith", 0.2)])).await;
+    h.listen("wakeword").await;
+    h.listen("follow_up").await;
+    assert_eq!(h.wait_for_sends(1, POLL).await, vec!["chenith?"]);
+    no_llm(&h);
+}
+
+/// A leading hesitation is dropped from a real reply.
+#[tokio::test]
+async fn a_leading_hesitation_is_dropped_from_the_reply() {
+    let _guard = env_guard();
+    let h = harness(long(vec![ASK, "um, plasters."], vec![("chenith", 0.2), ("plasters", 0.4)])).await;
+    h.listen("wakeword").await;
+    h.listen("follow_up").await;
+    assert_eq!(h.sent(), vec!["plasters"]);
+    no_llm(&h);
+    taken(&h).await;
+}
+
+/// Belt and braces: a full sentence adding a hesitation, said as the answer,
+/// is a never-item: nothing sent, the sorry line, Kev not asked.
+#[tokio::test]
+async fn a_hesitation_said_as_a_full_add_on_the_second_attempt_is_not_sent() {
+    let _guard = env_guard();
+    let h = harness(long(
+        vec![ASK, "add um to the shopping list."],
+        vec![("chenith", 0.2), ("um", 0.9)],
+    ))
+    .await;
+    h.listen("wakeword").await;
+    h.listen("follow_up").await;
+    assert_eq!(h.sent(), Vec::<String>::new());
+    assert_eq!(h.spoken(), vec![question("chenith"), SORRY.to_string()]);
+    assert_eq!(h.kev_asked(), vec!["chenith"]);
+    no_llm(&h);
+    taken(&h).await;
+}
+
 // spec-pending (link on archive of shopping-item-check-ask-again): continued-conversation/a-command-spoken-into-the-shopping-item-question-runs-as-a-command
 #[tokio::test]
 async fn a_command_in_the_window_runs_and_the_held_item_still_goes_out_once() {

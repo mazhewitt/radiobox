@@ -86,13 +86,15 @@ impl ShoppingItemCheckSettings {
     }
 }
 
-/// Trimmed, lower-cased, one trailing full stop off.
+/// Trimmed, lower-cased, every trailing full stop and "…" off ("um..." is
+/// "um"; internal dots stay).
 pub fn normalise(item: &str) -> String {
-    let lower = item.trim().to_lowercase();
-    match lower.strip_suffix('.') {
-        Some(rest) => rest.to_string(),
-        None => lower,
-    }
+    strip_trailing_dots(&item.to_lowercase()).to_string()
+}
+
+/// `text` trimmed, with every trailing full stop and "…" off.
+pub fn strip_trailing_dots(text: &str) -> &str {
+    text.trim().trim_end_matches(|c: char| c == '.' || c == '…' || c.is_whitespace())
 }
 
 /// Words that are never an item on their own.
@@ -100,13 +102,55 @@ const NEVER_ALONE: &[&str] = &["that", "it", "me", "this", "them", "the", "some"
 /// Fragments that mean the recogniser swallowed the command itself.
 const NEVER_CONTAINS: &[&str] = &["shopping list", "to the show"];
 
-/// A pronoun or filler alone, a single character, or an item holding
-/// "shopping list" / "to the show". `item` is normalised first.
+/// A pronoun or filler alone, a single character, an item holding
+/// "shopping list" / "to the show", or only hesitations / bare non-answer
+/// words ([`is_non_answer`]). `item` is normalised first.
 pub fn is_never(item: &str) -> bool {
     let item = normalise(item);
     NEVER_ALONE.contains(&item.as_str())
         || item.chars().count() <= 1
         || NEVER_CONTAINS.iter().any(|f| item.contains(f))
+        || is_non_answer(&item)
+}
+
+/// Hesitations: not an item alone, and dropped from the front of a reply
+/// (.scratch/shopping-list-mishearing/02, 2026-12-10).
+const HESITATIONS: &[&str] = &["um", "umm", "uh", "uhh", "er", "err", "erm", "hmm", "hm", "mm"];
+/// Bare words that answer nothing to "What should I add?" ("you" is what the
+/// recogniser writes for silence). Not stripped from the front of a reply.
+const NON_ANSWERS: &[&str] = &[
+    "mmm", "ah", "oh", "eh", "you", "yes", "yeah", "yep", "okay", "ok", "right", "so", "well",
+    "bye",
+];
+
+/// `token` lower-cased with its punctuation (dots, commas, "…") removed.
+fn bare_word(token: &str) -> String {
+    token.chars().filter(|c| c.is_alphanumeric()).collect::<String>().to_lowercase()
+}
+
+fn is_hesitation(word: &str) -> bool {
+    HESITATIONS.contains(&word)
+}
+
+/// Only hesitations and bare non-answer words, alone or repeated
+/// ("um...", "you.", "uh, um"): not an answer. No word at all is `false`.
+pub fn is_non_answer(reply: &str) -> bool {
+    let mut words = reply.split_whitespace().map(bare_word).filter(|w| !w.is_empty()).peekable();
+    words.peek().is_some()
+        && words.all(|w| is_hesitation(&w) || NON_ANSWERS.contains(&w.as_str()))
+}
+
+/// `reply` with its leading hesitations dropped ("um, plasters." →
+/// "plasters."). Only from the front, and only [`HESITATIONS`].
+pub fn strip_leading_hesitation(reply: &str) -> &str {
+    let mut rest = reply.trim_start();
+    while let Some(token) = rest.split_whitespace().next() {
+        if !is_hesitation(&bare_word(token)) {
+            break;
+        }
+        rest = rest[token.len()..].trim_start();
+    }
+    rest
 }
 
 /// The compiled-in seed: one item per line.
@@ -350,9 +394,9 @@ mod tests {
     // ── normalise and the never-list ────────────────────────────────────
 
     #[test]
-    fn normalise_trims_lowercases_and_strips_one_trailing_full_stop() {
+    fn normalise_trims_lowercases_and_strips_trailing_full_stops() {
         assert_eq!(normalise("  Oat Milk. "), "oat milk");
-        assert_eq!(normalise("etc.."), "etc.");
+        assert_eq!(normalise("etc.."), "etc");
         assert_eq!(normalise("M&M's"), "m&m's");
     }
 
@@ -365,6 +409,49 @@ mod tests {
         for ok in ["some eggs", "the good butter", "lots of lemons", "tomato paste"] {
             assert!(!is_never(ok), "{ok}");
         }
+    }
+
+    #[test]
+    fn normalise_strips_every_trailing_full_stop_and_ellipsis() {
+        assert_eq!(normalise("um..."), "um");
+        assert_eq!(normalise("Cheddar…"), "cheddar");
+        assert_eq!(normalise("cheddar. …"), "cheddar");
+        assert_eq!(normalise("a.b."), "a.b");
+    }
+
+    #[test]
+    fn a_hesitation_or_bare_non_answer_is_never_an_item() {
+        for w in [
+            "um", "Umm.", "uh", "uhh", "er", "err", "erm", "hmm", "hm", "mm", "mmm", "ah", "oh",
+            "eh", "you", "yes", "yeah", "yep", "okay", "OK", "right", "so", "well", "bye",
+            "um um", "uh, um", "um...",
+        ] {
+            assert!(is_never(w), "{w}");
+        }
+        for ok in ["plasters", "umami paste", "yeast", "okra", "sour cream"] {
+            assert!(!is_never(ok), "{ok}");
+        }
+    }
+
+    #[test]
+    fn a_reply_of_only_hesitation_or_non_answer_words_is_no_answer() {
+        for r in ["um...", "you.", "um um.", "uh, um", "Yeah.", "okay", "bye!", "hmm…"] {
+            assert!(is_non_answer(r), "{r}");
+        }
+        for r in ["", "...", "um, plasters.", "plasters", "you know what", "eggs"] {
+            assert!(!is_non_answer(r), "{r}");
+        }
+    }
+
+    #[test]
+    fn only_leading_hesitations_are_stripped() {
+        assert_eq!(strip_leading_hesitation("um, plasters."), "plasters.");
+        assert_eq!(strip_leading_hesitation("uh the cheddar"), "the cheddar");
+        assert_eq!(strip_leading_hesitation("Um uh... oat milk"), "oat milk");
+        assert_eq!(strip_leading_hesitation("plasters um"), "plasters um");
+        // Non-answer words are not hesitations: kept.
+        assert_eq!(strip_leading_hesitation("yes eggs"), "yes eggs");
+        assert_eq!(strip_leading_hesitation("umami"), "umami");
     }
 
     #[test]

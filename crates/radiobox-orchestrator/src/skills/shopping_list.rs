@@ -205,7 +205,8 @@ pub(crate) fn item_reply_as_add(reply: &str) -> Option<ResolvedCommand> {
 }
 
 /// A bare reply to "What should I add?" framed as
-/// "add <reply> to the shopping list", one trailing full stop off first.
+/// "add <reply> to the shopping list", leading hesitations and every
+/// trailing full stop / "…" off first.
 /// `None` when it is no item: no word in it (silence, punctuation only —
 /// never the item "") or more than [`MAX_ITEM_REPLY_WORDS`] words.
 pub(crate) fn item_reply_framed(reply: &str) -> Option<ResolvedCommand> {
@@ -214,8 +215,8 @@ pub(crate) fn item_reply_framed(reply: &str) -> Option<ResolvedCommand> {
     {
         return None;
     }
-    let bare = reply.trim();
-    let bare = bare.strip_suffix('.').unwrap_or(bare).trim();
+    use super::shopping_item_check::{strip_leading_hesitation, strip_trailing_dots};
+    let bare = strip_trailing_dots(strip_leading_hesitation(reply));
     ShoppingListSkill::match_regex(&Utterance::text(format!(
         "add {bare} to the shopping list"
     )))
@@ -448,6 +449,18 @@ mod tests {
             ))
         );
         assert_eq!(reply_request("and now the news at six o'clock with sarah."), None);
+    }
+
+    #[test]
+    fn a_leading_hesitation_and_all_trailing_dots_are_dropped_before_framing() {
+        assert_eq!(
+            reply_request("um, plasters."),
+            Some(("plasters".to_string(), "add plasters to the shopping list".to_string()))
+        );
+        assert_eq!(
+            reply_request("uh the cheddar…"),
+            Some(("the cheddar".to_string(), "add the cheddar to the shopping list".to_string()))
+        );
     }
 
     #[test]
