@@ -1,6 +1,6 @@
 # Check a shopping item before it is sent to the family group; ask again when it looks misheard
 
-Status: deployed and switched on for the Pi 2026-11-30; the spoken live check is outstanding (say an item the box will not know)
+Status: deployed and on since 2026-11-30; first live turn (2026-12-09) found a defect: a hesitation ("um...") was taken as the answer. Fix in progress, see the last comment
 Priority: high
 Reported: 2026-11-29
 Reporter: mazda ("issues with … understanding things onto the shopping list"); evidence pull, Kev probe and write-up by claude
@@ -289,3 +289,29 @@ hold-below 0.5, backend kev; the Kev item question answered from inside the cont
 ("chenith": p(real item) 0.33, so it would be held). VM gate (`deploy-vm` + `make
 test-all`) green twice before the deploy. Not yet seen on a spoken turn: the tools and
 `/say` paths are not checked by design, so the live check needs a voice.
+
+**2026-12-10 (claude): first live turns, and a defect.** Pi, 2026-12-09 (times UTC):
+
+| Time | Heard | Check | What happened |
+|---|---|---|---|
+| 17:51:23 | "add plasters to the shopping list" | `kev_held`, p 0.487, attempt 1 | Asked "I heard 'plasters'. What should I add?" (plasters was one of the four good items the unseen-item check predicted would be held) |
+| 17:51:30 | follow-up capture: "um..." | item "um..", `kev_held`, p 0.24, attempt 2 | **Taken as the answer and sent.** The send failed only because WhatsApp was logged out that day (`outcome=whatsapp_unreachable`). With WhatsApp up, "um.." would have gone to the family group. |
+| 18:04:19 | "add light olive oil to the shopping list" | `kev_ok`, p 0.69 | Sent; failed, WhatsApp logged out. |
+
+So the check itself works as built (hold, ask, reply path without the decider, second
+attempt). The defect is in what counts as an answer:
+
+1. A hesitation or a bare filler is not an item. "um", "uh", "er", "erm", "hmm", "mm",
+   "ah", "oh", "eh", and the one-word replies that answer nothing here ("you", "yes",
+   "yeah", "okay", "ok", "right", "so", "well", "bye") must leave the window listening,
+   like the no-word reply. "you" is also what the recogniser writes for silence.
+2. A leading hesitation is dropped: "um, plasters" is the item "plasters".
+3. Normalisation strips one trailing full stop only, so "um..." became "um..". Strip
+   all trailing dots and the ellipsis character.
+
+Not changed by this: a second saying that Kev still doubts is sent (the brand-name
+rule). That rule assumed the reply is the item; the fix above is what makes that true.
+
+Both items of that evening ("plasters", "light olive oil") never reached the group:
+WhatsApp had been logged out since 2026-12-09 02:23 UTC (`device_removed`, the phone
+side unlinked the box; third time: 2026-08-26, 2026-11-16, 2026-12-09).
