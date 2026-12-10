@@ -1,6 +1,6 @@
 # Check a shopping item before it is sent to the family group; ask again when it looks misheard
 
-Status: deployed and on since 2026-11-30; first live turn (2026-12-09) found a defect: a hesitation ("um...") was taken as the answer. Fix in progress, see the last comment
+Status: deployed and on since 2026-11-30; the "um..." fix (6055a281) is on the Pi since 2026-12-10. Spoken check of a doubtful item owed (needs WhatsApp re-paired first)
 Priority: high
 Reported: 2026-11-29
 Reporter: mazda ("issues with … understanding things onto the shopping list"); evidence pull, Kev probe and write-up by claude
@@ -315,3 +315,18 @@ rule). That rule assumed the reply is the item; the fix above is what makes that
 Both items of that evening ("plasters", "light olive oil") never reached the group:
 WhatsApp had been logged out since 2026-12-09 02:23 UTC (`device_removed`, the phone
 side unlinked the box; third time: 2026-08-26, 2026-11-16, 2026-12-09).
+
+### 2026-12-10: the hesitation fix is deployed
+
+- Fix landed as `6055a281`; `make test-local` green; dev VM gate (`deploy-vm` + `test-all`)
+  green on `db229332` (the fix plus the 2026-12-04 network renumbering).
+- Pi: `make update-pi` from the clean workspace at `db229332`, ok=191 failed=0;
+  `make verify-pi` green (only warning: WhatsApp unpaired). Orchestrator image
+  `debian-bookworm-db22933`. The Pi's service addresses are unchanged by the deploy
+  (speech, Kev and Ollama on 10.83.1.117, logs and wake clips on 10.83.1.9).
+- The known-items file on the Pi has 11 learned lines and no "um" entry: the bad send
+  of 2026-12-09 failed (WhatsApp was logged out), so nothing was remembered.
+- `main` pushed to origin at `db229332`.
+
+Still owed: WhatsApp re-pair (`make pair-whatsapp-pi`, needs the phone), then one spoken
+doubtful item, answered once with "um" and once with the item.
