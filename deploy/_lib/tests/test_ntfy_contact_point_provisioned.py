@@ -209,7 +209,7 @@ class NtfyContactPointProvisioned(unittest.TestCase):
     def test_ntfy_server_is_deny_all_with_no_upstream(self) -> None:
         text = "\n".join(strip_comments(NTFY_SERVER.read_text()))
         self.assertRegex(text, r'(?m)^auth-default-access:\s*"?deny-all"?\s*$')
-        self.assertRegex(text, r'(?m)^base-url:\s*"?http://192\.168\.1\.9:3300"?\s*$')
+        self.assertRegex(text, r'(?m)^base-url:\s*"?http://10\.83\.1\.9:3300"?\s*$')
         self.assertNotIn("upstream-base-url", text)
 
 

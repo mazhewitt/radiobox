@@ -38,7 +38,7 @@ pub const KEV_DEFAULT_TIMEOUT: Duration = Duration::from_millis(1000);
 /// Where Kev is and how long one attempt may take.
 #[derive(Debug, Clone, PartialEq)]
 pub struct KevConfig {
-    /// Base URL, e.g. `http://192.168.1.117:8009`; `/v1/systemone` is appended.
+    /// Base URL, e.g. `http://10.83.1.117:8009`; `/v1/systemone` is appended.
     pub base_url: String,
     /// Timeout for one attempt.
     pub timeout: Duration,

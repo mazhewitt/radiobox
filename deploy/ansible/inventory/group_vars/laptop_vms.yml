@@ -41,7 +41,7 @@ radiobox_asr_url: "{{ lookup('env', 'RADIOBOX_VM_ASR_URL') | default('http://192
 # guest reaches directly on the LAN. RADIOBOX_VM_KEV_URL overrides it (e.g. a
 # Kev run elsewhere). Shared Kev values live in group_vars/all.yml.
 radiobox_ranker_backend: "kev"
-radiobox_kev_url: "{{ lookup('env', 'RADIOBOX_VM_KEV_URL') | default('http://192.168.1.117:' ~ radiobox_kev_port, true) }}"
+radiobox_kev_url: "{{ lookup('env', 'RADIOBOX_VM_KEV_URL') | default('http://10.83.1.117:' ~ radiobox_kev_port, true) }}"
 # `radiobox_asr_timeout_ms` is NOT set here — it is a single shared value in
 # group_vars/all.yml (3000 ms). The VM previously ran 1500 ms while the Pi ran
 # 3000 ms, so the dev VM was a strictly tighter deadline than prod and could

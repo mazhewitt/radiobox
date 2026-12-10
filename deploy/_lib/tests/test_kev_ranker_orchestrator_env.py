@@ -70,7 +70,7 @@ class RenderedOrchestratorEnvTests(unittest.TestCase):
     def test_laptop_vms_render_the_kev_backend_and_settings(self):
         env = render_env("laptop_vms")
         self.assertEqual(env["RADIOBOX_RANKER_BACKEND"], "kev")
-        self.assertEqual(env["RADIOBOX_KEV_URL"], "http://192.168.1.117:8009")
+        self.assertEqual(env["RADIOBOX_KEV_URL"], "http://10.83.1.117:8009")
         self.assertEqual(env["RADIOBOX_KEV_PLAY_AT"], "0.6")
         self.assertEqual(env["RADIOBOX_KEV_ASK_AT"], "0.4")
         self.assertEqual(env["RADIOBOX_KEV_TEMPERATURE"], "2.41")
@@ -83,7 +83,7 @@ class RenderedOrchestratorEnvTests(unittest.TestCase):
     def test_pi_renders_the_kev_backend_and_settings(self):
         env = render_env("pi")
         self.assertEqual(env["RADIOBOX_RANKER_BACKEND"], "kev")
-        self.assertEqual(env["RADIOBOX_KEV_URL"], "http://192.168.1.117:8009")
+        self.assertEqual(env["RADIOBOX_KEV_URL"], "http://10.83.1.117:8009")
         self.assertEqual(env["RADIOBOX_KEV_PLAY_AT"], "0.6")
         self.assertEqual(env["RADIOBOX_KEV_ASK_AT"], "0.4")
         self.assertEqual(env["RADIOBOX_KEV_TEMPERATURE"], "2.41")

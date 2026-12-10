@@ -168,7 +168,7 @@ Why one shared instance: Kev holds no state between calls, a call takes about 33
 | Variable | Pi | Dev VM | Code default |
 |---|---|---|---|
 | `RADIOBOX_RANKER_BACKEND` | `kev` | `kev` | `gemma` (proposed; see Rollback) |
-| `RADIOBOX_KEV_URL` | `http://192.168.1.117:8009` | `http://192.168.1.117:8009`, overridable by `RADIOBOX_VM_KEV_URL` (proposed) | unset |
+| `RADIOBOX_KEV_URL` | `http://10.83.1.117:8009` | `http://10.83.1.117:8009`, overridable by `RADIOBOX_VM_KEV_URL` (proposed) | unset |
 | `RADIOBOX_KEV_PLAY_AT` / `RADIOBOX_KEV_ASK_AT` | 0.6 / 0.4 | 0.6 / 0.4 | 0.6 / 0.4 |
 | `RADIOBOX_KEV_TEMPERATURE` | 2.41 | 2.41 | 2.41 |
 | `RADIOBOX_KEV_TIMEOUT_MS` | 1000 | 1000 | 1000 |
@@ -225,5 +225,5 @@ Maz accepted the proposed default for each question below. Questions 1 to 3 were
 
 These two are facts to find, not decisions. The tasks named settle them.
 
-4. **Dev VM URL.** The VM now runs on the Studio. Is the Studio's LAN address (`192.168.1.117:8009`) reachable from the Fusion NAT guest, or should the VM use the NAT host address (`192.168.158.1:8009`), as `radiobox_asr_url` does? Checked in task 1.4. The `ci_vms` group (`group_vars/ci_vms.yml`) also needs a value or `gemma`. **Answered 2026-11-27 (task 1.4):** the Fusion NAT guest reaches `192.168.1.117:8009` directly (200 in 8 ms), so the VM uses the LAN address, the same value as the Pi. The Pi does not reach it yet: the UniFi rule that lets the Pi (IoT VLAN) reach the Studio covers 11434 and 8645, not 8009. That rule is a prerequisite for task 6.3's `radiobox_ranker_backend: kev` on the Pi. **2026-11-29:** the rule ("Kev", IOT Zone → `192.168.1.117:8009`, source the Pi) is in place and the Pi reaches the port; `pi.yml` sets the backend to `kev`. `ci_vms` is still to decide in 6.3.
+4. **Dev VM URL.** The VM now runs on the Studio. Is the Studio's LAN address (`10.83.1.117:8009`) reachable from the Fusion NAT guest, or should the VM use the NAT host address (`192.168.158.1:8009`), as `radiobox_asr_url` does? Checked in task 1.4. The `ci_vms` group (`group_vars/ci_vms.yml`) also needs a value or `gemma`. **Answered 2026-11-27 (task 1.4):** the Fusion NAT guest reaches `10.83.1.117:8009` directly (200 in 8 ms), so the VM uses the LAN address, the same value as the Pi. The Pi does not reach it yet: the UniFi rule that lets the Pi (IoT VLAN) reach the Studio covers 11434 and 8645, not 8009. That rule is a prerequisite for task 6.3's `radiobox_ranker_backend: kev` on the Pi. **2026-11-29:** the rule ("Kev", IOT Zone → `10.83.1.117:8009`, source the Pi) is in place and the Pi reaches the port; `pi.yml` sets the backend to `kev`. `ci_vms` is still to decide in 6.3.
 5. ~~Does `kev.serve` at `0fe8fc97` have a health route and the flags assumed in D7?~~ Answered 2026-11-26 by task 1.1 (D2 and D7 carry the detail): `--host` and `--port` exist; there is no temperature flag (the checkpoint's 2.41 applies unless `KEV_TEMPERATURE` is set); there is no `/health`, so `GET /v1/models` is the health check; the server needs the `serve` extra.

@@ -14,7 +14,7 @@ query it*; `diagnose` is the reproduce→isolate→fix discipline.
 
 | Host | Store | How to read |
 |---|---|---|
-| **Pi** (`radiobox-pi`, prod) | **Loki + Grafana on aduki-nas** (durable, ~90d) | LogQL via Grafana `http://192.168.1.9:3000` or the Loki API `http://192.168.1.9:3100`; structured analytics via the **DuckDB span archive** |
+| **Pi** (`radiobox-pi`, prod) | **Loki + Grafana on aduki-nas** (durable, ~90d) | LogQL via Grafana `http://10.83.1.9:3000` or the Loki API `http://10.83.1.9:3100`; structured analytics via the **DuckDB span archive** |
 | **Dev VM** (`radiobox-vm`, Fusion) | **NO Loki — not shipped** | Read the VM journal directly: `make trace-vm`, or `ssh radiobox-vm 'journalctl …'` |
 | **Mac Studio** (ASR/Ollama) | macOS unified log / LaunchDaemon | `make trace-pi`/`make trace-vm` fold in the ASR LaunchDaemon line; otherwise `log show`/the plist stderr path |
 
@@ -37,7 +37,7 @@ Query Grafana **Explore** (pick the Loki datasource) or the API. Quick API helpe
 `start`/`end` are unix-nanoseconds:
 
 ```sh
-LOKI=http://192.168.1.9:3100; NOW=$(date +%s)
+LOKI=http://10.83.1.9:3100; NOW=$(date +%s)
 q() { curl -sG "$LOKI/loki/api/v1/query_range" \
       --data-urlencode "query=$1" \
       --data-urlencode "start=$(( (NOW-${2:-3600}) ))000000000" \
@@ -111,7 +111,7 @@ per-unit error counts over time (LogQL `count_over_time`), turn latency by stage
 **Wake-clip corpus** — alongside the span archive, every Pi wake detection
 uploads its audio (preroll wake phrase + first capture window) to
 `/volume1/docker/radiobox-logs/wake-clips/date=YYYY-MM-DD/<ts>_<turn_id>_c<conf>.wav`
-(receiver on `192.168.1.9:3200`). The `turn_id` in the filename joins each clip
+(receiver on `10.83.1.9:3200`). The `turn_id` in the filename joins each clip
 to its `wake.capture` span; the 20 s-follow-up heuristic (follow-up = command
 or retry ⇒ true wake) auto-labels clips true/false for wake-model, threshold,
 and verifier evaluation against real household audio. See
@@ -134,7 +134,7 @@ and verifier evaluation against real household audio. See
 
 ## Access notes
 
-- **Loki/Grafana API** are reachable from the LAN with no auth (`192.168.1.9:3100/:3000`);
+- **Loki/Grafana API** are reachable from the LAN with no auth (`10.83.1.9:3100/:3000`);
   Grafana login is admin + the password in the NAS `.env`
   (`/volume1/docker/radiobox-loki-grafana/.env`, root-only).
 - **NAS shell / containers:** `ssh adukiman@aduki-nas.local`. It runs the **legacy
