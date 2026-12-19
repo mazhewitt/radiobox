@@ -421,8 +421,11 @@ async fn watchdog_is_cancelled_by_listen_completion_success_and_error() {
 
     logs().clear();
 
-    // Error: ASR unreachable and no LLM — the turn fails.
-    let (state, app, log) = bbc_rig(150, "http://127.0.0.1:1".to_string()).await;
+    // Error: ASR unreachable and no LLM — the turn fails. The watchdog budget
+    // must outlast the ASR client's Unavailable retry (250 ms backoff plus a
+    // second connect attempt), or the watchdog fires mid-listen. Production
+    // runs with a 20 s watchdog, so this only widens the test's margin.
+    let (state, app, log) = bbc_rig(5_000, "http://127.0.0.1:1".to_string()).await;
     let token = token_of(&wake(&app).await);
     let (_status, body) = listen(&app, token).await;
     assert_ne!(body["ok"], json!(true), "the turn errors: {body}");

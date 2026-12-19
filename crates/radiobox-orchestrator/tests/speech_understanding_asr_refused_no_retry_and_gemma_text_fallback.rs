@@ -1,7 +1,7 @@
 //! `/listen` ASR failure handling that the retry / error-TTS tests leave open:
 //!
-//! - a connection refusal (not a deadline miss) is never retried: one
-//!   `Transcribe` attempt, then `RADIOBOX_ASR_FALLBACK` applies at once;
+//! - a connection refusal is retried exactly once after a short backoff; the
+//!   second failure is what `RADIOBOX_ASR_FALLBACK` then acts on;
 //! - under `RADIOBOX_ASR_FALLBACK=gemma_text` the LLM is called with the
 //!   placeholder text `"audio transcription unavailable"` and no audio, and
 //!   the failed `voice.asr` span records the ASR failure.
@@ -107,27 +107,28 @@ fn runtime() -> tokio::runtime::Runtime {
         .unwrap()
 }
 
-/// The turn's one `voice.asr` span: one span means one ASR step, and a retry
-/// would have marked it `retried`.
-fn single_unretried_asr_span(turn: &Turn) -> &Value {
+/// The turn's one `voice.asr` span, after a single retry: the span is marked
+/// `retried` and still reports the connection failure, so the fallback sees
+/// the failure of the second attempt.
+fn single_asr_span_retried_once(turn: &Turn) -> &Value {
     let asr: Vec<&Value> = turn.spans.iter().filter(|s| s["stage"] == "voice.asr").collect();
     assert_eq!(asr.len(), 1, "one voice.asr span; got {:?}", turn.spans);
     let span = asr[0];
     assert_eq!(span["ok"], json!(false), "{span}");
     assert_eq!(span["attrs"]["error_kind"], json!("unavailable"), "{span}");
-    assert_eq!(span["attrs"].get("retried"), None, "no second attempt: {span}");
-    assert_eq!(span["attrs"].get("retry_first_attempt_ms"), None, "{span}");
+    assert_eq!(span["attrs"]["retried"], json!(true), "one retry after the refusal: {span}");
+    assert!(span["attrs"].get("retry_first_attempt_ms").is_some(), "{span}");
     span
 }
 
-// spec: speech-understanding/a-non-deadline-failure-is-not-retried
+// spec: speech-understanding/a-transient-connection-failure-is-rescued-by-the-retry
 #[test]
-fn refused_asr_is_attempted_once_and_the_error_fallback_applies_without_retry() {
+fn refused_asr_is_retried_once_and_the_error_fallback_applies_after_the_second_attempt() {
     let _guard = env_guard();
     let rt = runtime();
     let turn = run_refused_turn(&rt, AsrFallback::Error);
 
-    single_unretried_asr_span(&turn);
+    single_asr_span_retried_once(&turn);
     assert!(turn.status.is_server_error(), "error fallback is 5xx, got {}", turn.status);
     assert!(
         turn.spans.iter().any(|s| s["stage"] == "orch.tts.error"),
@@ -146,7 +147,7 @@ fn refused_asr_under_gemma_text_calls_the_llm_with_placeholder_text_and_no_audio
     let turn = run_refused_turn(&rt, AsrFallback::GemmaText);
 
     // The failure is recorded for diagnosis on the voice.asr span.
-    let span = single_unretried_asr_span(&turn);
+    let span = single_asr_span_retried_once(&turn);
     let error = span["attrs"]["error"].as_str().unwrap_or_default();
     assert!(error.contains("127.0.0.1:1"), "full ASR error recorded: {span}");
 

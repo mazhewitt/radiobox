@@ -3,7 +3,7 @@
 //! `try_dispatch`. ASR's job here is just to get a transcript (or decide
 //! the fallback shape when transcription fails).
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use axum::response::{IntoResponse, Response};
 use radiobox_asr_client::{AsrClient, AsrClientError, TranscribeResponse};
@@ -73,21 +73,31 @@ fn is_deadline_miss(err: &AsrClientError) -> bool {
     )
 }
 
-/// Issue one `transcribe` RPC; on a deadline miss — and only on that, per
-/// [`is_deadline_miss`] — issue exactly one more RPC with the same
-/// `timeout_ms` budget. Any other error, or a success, returns immediately
-/// unretried. Never more than two attempts.
+/// Pause before retrying a transient `Unavailable`. A failed TCP connect
+/// returns in single-digit ms, so without a pause the retry would usually
+/// race the same Wi-Fi drop that caused it. Kept well under the fast-path
+/// budget so a genuinely dead ASR adds ~this much latency, not a second budget.
+const UNAVAILABLE_RETRY_BACKOFF: Duration = Duration::from_millis(250);
+
+/// Issue one `transcribe` RPC; retry exactly once on a transient failure:
 ///
-/// Rescues the shared-host GPU contention case (Mac Studio re-warming
-/// gemma stalls whisper pre-compute long enough to blow the fast-path
-/// deadline, but the transcript is ready fractionally later — see
-/// .scratch/archive/asr-deadline-miss-during-ollama-rewarm/README.md).
+/// - a deadline miss ([`is_deadline_miss`]) — retried with the same
+///   `timeout_ms` budget;
+/// - `Unavailable` ([`is_transient_unavailable`]) — a failed connect or a
+///   dropped transport, retried after [`UNAVAILABLE_RETRY_BACKOFF`].
 ///
-/// Deliberately does NOT retry `Unavailable`, a non-`Cancelled` `ServerError`,
-/// or `InvalidResponse`. Retrying `Unavailable` is a real and adjacent
-/// question — the doc comment on `AsrClient` in radiobox-asr-client/src/lib.rs
-/// notes a post-bounce reconnect surfaces that way on one turn and succeeds on
-/// the next — but it is a separate policy decision that has not been taken.
+/// Any other error, or a success, returns immediately unretried. Never more
+/// than two attempts.
+///
+/// The deadline case rescues the shared-host GPU contention case (Mac Studio
+/// re-warming gemma stalls whisper pre-compute long enough to blow the
+/// fast-path deadline, but the transcript is ready fractionally later — see
+/// .scratch/archive/asr-deadline-miss-during-ollama-rewarm/README.md). The
+/// `Unavailable` case rescues the 2026-11-23 Pi outage, where the Wi-Fi link
+/// to the Mac Studio dropped for seconds at a time while the server was up.
+///
+/// Deliberately does NOT retry a non-`Cancelled` `ServerError` or
+/// `InvalidResponse`: those are not transient connectivity failures.
 async fn transcribe_with_retry(
     asr: &AsrClient,
     wav: &[u8],
@@ -113,11 +123,33 @@ async fn transcribe_with_retry(
                 retried_after_ms: Some(first_attempt_ms),
             }
         }
+        Err(ref err) if is_transient_unavailable(err) => {
+            let first_attempt_ms = first_start.elapsed().as_millis() as u64;
+            tracing::warn!(
+                event = "asr.unavailable_retry",
+                turn_id,
+                first_attempt_ms,
+                backoff_ms = UNAVAILABLE_RETRY_BACKOFF.as_millis() as u64,
+                "[listen] ASR unavailable; retrying once after backoff"
+            );
+            tokio::time::sleep(UNAVAILABLE_RETRY_BACKOFF).await;
+            let second = asr.transcribe(wav, turn_id, timeout_ms).await;
+            RetryOutcome {
+                result: second,
+                retried_after_ms: Some(first_attempt_ms),
+            }
+        }
         other => RetryOutcome {
             result: other,
             retried_after_ms: None,
         },
     }
+}
+
+/// `Unavailable` is tonic's code for a failed connect or a dropped transport.
+/// Retried once by [`transcribe_with_retry`].
+fn is_transient_unavailable(err: &AsrClientError) -> bool {
+    matches!(err, AsrClientError::Unavailable { .. })
 }
 
 /// Outcome of the ASR step.
@@ -312,6 +344,10 @@ mod transcribe_with_retry_tests {
         /// Call numbers (1-indexed) that return a generic gRPC error
         /// instead of a transcript — maps to `AsrClientError::ServerError`.
         error_calls: HashSet<usize>,
+        /// Call numbers (1-indexed) that return `Code::Unavailable` — maps to
+        /// `AsrClientError::Unavailable`, the code tonic reports for a failed
+        /// TCP connect (the Pi's "couldn't hear you" outage shape).
+        unavailable_calls: HashSet<usize>,
     }
 
     #[tonic::async_trait]
@@ -327,6 +363,9 @@ mod transcribe_with_retry_tests {
             }
             if self.cancelled_calls.contains(&call_no) {
                 return Err(Status::new(Code::Cancelled, "Timeout expired"));
+            }
+            if self.unavailable_calls.contains(&call_no) {
+                return Err(Status::new(Code::Unavailable, "tcp connect error"));
             }
             if self.error_calls.contains(&call_no) {
                 return Err(Status::internal("stub server error"));
@@ -346,13 +385,14 @@ mod transcribe_with_retry_tests {
         deadline_exceeded_calls: impl Into<HashSet<usize>>,
         error_calls: impl Into<HashSet<usize>>,
     ) -> (String, Arc<AtomicUsize>) {
-        spawn_scripted_asr_full(deadline_exceeded_calls, [], error_calls).await
+        spawn_scripted_asr_full(deadline_exceeded_calls, [], error_calls, []).await
     }
 
     async fn spawn_scripted_asr_full(
         deadline_exceeded_calls: impl Into<HashSet<usize>>,
         cancelled_calls: impl Into<HashSet<usize>>,
         error_calls: impl Into<HashSet<usize>>,
+        unavailable_calls: impl Into<HashSet<usize>>,
     ) -> (String, Arc<AtomicUsize>) {
         let listener = TcpListener::bind("127.0.0.1:0")
             .await
@@ -364,6 +404,7 @@ mod transcribe_with_retry_tests {
         let deadline_exceeded_calls = deadline_exceeded_calls.into();
         let cancelled_calls = cancelled_calls.into();
         let error_calls = error_calls.into();
+        let unavailable_calls = unavailable_calls.into();
         tokio::spawn(async move {
             Server::builder()
                 .add_service(AsrServer::new(ScriptedAsr {
@@ -371,6 +412,7 @@ mod transcribe_with_retry_tests {
                     deadline_exceeded_calls,
                     cancelled_calls,
                     error_calls,
+                    unavailable_calls,
                 }))
                 .serve_with_incoming(incoming)
                 .await
@@ -466,7 +508,7 @@ mod transcribe_with_retry_tests {
     /// the fix.
     #[tokio::test]
     async fn rescues_a_server_side_cancelled_deadline_miss_on_retry() {
-        let (url, calls) = spawn_scripted_asr_full([], [1], []).await;
+        let (url, calls) = spawn_scripted_asr_full([], [1], [], []).await;
         let asr = AsrClient::new(url).expect("URL parses");
 
         let outcome =
@@ -486,7 +528,7 @@ mod transcribe_with_retry_tests {
     /// that keeps returning it must still cap at two attempts.
     #[tokio::test]
     async fn both_attempts_cancelled_caps_at_two_calls() {
-        let (url, calls) = spawn_scripted_asr_full([], [1, 2], []).await;
+        let (url, calls) = spawn_scripted_asr_full([], [1, 2], [], []).await;
         let asr = AsrClient::new(url).expect("URL parses");
 
         let outcome =
@@ -503,6 +545,48 @@ mod transcribe_with_retry_tests {
                 ..
             }) => {}
             other => panic!("expected ServerError(Cancelled), got {other:?}"),
+        }
+    }
+
+    /// Prod 2026-11-23: the Pi's WiFi drops, the TCP connect to the Studio
+    /// fails (`Unavailable`), and the turn is lost even though the server is
+    /// fine. A single transient connect failure must be retried once.
+    #[tokio::test]
+    async fn rescues_a_transient_unavailable_on_retry() {
+        let (url, calls) = spawn_scripted_asr_full([], [], [], [1]).await;
+        let asr = AsrClient::new(url).expect("URL parses");
+
+        let outcome =
+            transcribe_with_retry(&asr, &[0; 44], "turn-unavailable", TEST_TIMEOUT_MS).await;
+
+        assert_eq!(
+            calls.load(Ordering::SeqCst),
+            2,
+            "a transient Unavailable must be retried once"
+        );
+        let resp = outcome.result.expect("second attempt should succeed");
+        assert_eq!(resp.transcript, "call 2");
+        assert!(outcome.retried_after_ms.is_some());
+    }
+
+    /// A genuinely unreachable ASR keeps answering `Unavailable`: stop at two
+    /// attempts and surface `Unavailable` so the fallback mapping is unchanged.
+    #[tokio::test]
+    async fn both_attempts_unavailable_caps_at_two_calls() {
+        let (url, calls) = spawn_scripted_asr_full([], [], [], [1, 2]).await;
+        let asr = AsrClient::new(url).expect("URL parses");
+
+        let outcome =
+            transcribe_with_retry(&asr, &[0; 44], "turn-unavailable-dead", TEST_TIMEOUT_MS).await;
+
+        assert_eq!(
+            calls.load(Ordering::SeqCst),
+            2,
+            "expected exactly two RPCs, never three"
+        );
+        match outcome.result {
+            Err(AsrClientError::Unavailable { .. }) => {}
+            other => panic!("expected Unavailable, got {other:?}"),
         }
     }
 
