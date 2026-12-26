@@ -29,6 +29,13 @@
 #     and the next user turn gets "The kitchen speaker isn't online for
 #     Spotify."
 #
+# Separately, and NOT a drift signature (2026-12-24): Spotify refusing audio
+# keys on a healthy session. librespot logs `Unable to load key` for every
+# track and skips it in silence, and sends no player event, so nothing else can
+# see it. A restart did not cure it, so the matcher reports `REFUSED` rather
+# than `FIRE`: the orchestrator is told, and says so aloud; librespot is left
+# alone. See .scratch/spotify-key-refusal-announcement.
+#
 # Signature C needs a clock, not just a pattern: a stranded librespot emits
 # NOTHING, so there is no journal line to trigger on. The watcher therefore
 # interleaves a periodic `<epoch> DRIFTWATCH_TICK` line into the matcher's
@@ -87,6 +94,19 @@ STRANDED_SECS="${DRIFTWATCH_STRANDED_SECS:-300}"
 # Tick cadence. Bounds how far past STRANDED_SECS a restart can lag.
 TICK_SECS="${DRIFTWATCH_TICK_SECS:-30}"
 COOLDOWN_SECS="${DRIFTWATCH_COOLDOWN_SECS:-600}"
+# Key refusals: this many refused tracks in a row, none loading in between.
+# Over the 30 days to 2026-12-26 there were 2 isolated refusals, and 115 in the
+# one outage, which this reports 26s in.
+REFUSED_TRACKS="${DRIFTWATCH_REFUSED_TRACKS:-3}"
+# A longer gap than this between refusals ends the run. Refused tracks are
+# skipped every 10-25s, so a gap means playback stopped; if it is tried again
+# and still refused, that is worth saying again.
+REFUSED_GAP_SECS="${DRIFTWATCH_REFUSED_GAP_SECS:-120}"
+# While refusals carry on without such a gap, say so again this often: whoever
+# asks for music half an hour in may not have heard the first announcement.
+REFUSED_REPEAT_SECS="${DRIFTWATCH_REFUSED_REPEAT_SECS:-600}"
+# Refusals older than this are replayed history (see stream), not news.
+REFUSED_STALE_SECS=60
 COOLDOWN_MARKER="${DRIFTWATCH_COOLDOWN_MARKER:-/var/lib/radiobox/reclaim/.last-driftwatch}"
 
 log() { echo "radiobox-librespot-driftwatch: $*"; }
@@ -129,13 +149,14 @@ esac
 
 # Streaming matcher: reads lines whose first field is an epoch-seconds
 # timestamp, emits `FIRE <epoch> <signature>` when a drift signature
-# completes. Each signature's state resets after it fires so one wedge episode
+# completes, and `REFUSED <epoch>` for a run of refused audio keys. Each signature's state resets after it fires so one wedge episode
 # emits one FIRE (the cooldown guard in the restart loop is the cross-episode
 # backstop). Substring matching via index() keeps the dealer pattern's
 # apostrophe out of any regex/quoting layer and works on any POSIX awk.
 matcher() {
   "${AWK[@]}" -v n="$REAUTH_THRESHOLD" -v w="$WINDOW_SECS" -v s="$STRANDED_SECS" \
-      -v t="$TICK_SECS" '
+      -v t="$TICK_SECS" -v rn="$REFUSED_TRACKS" -v rg="$REFUSED_GAP_SECS" \
+      -v rr="$REFUSED_REPEAT_SECS" '
     {
       # A line whose first field is not an epoch would yield ts = 0 via int(),
       # which makes any later tick compute an enormous age and fire signature C
@@ -181,6 +202,25 @@ matcher() {
           # Re-anchor so a real stranding from here is still caught.
           closed = ts
         }
+        next
+      }
+
+      # Key refusals. One such line per refused track, whether the key request
+      # was answered with an error or timed out. A run is reported at its rn-th
+      # refusal, then every rr seconds for as long as it lasts.
+      if (index($0, "Unable to load key") > 0) {
+        if (refused_at != "" && ts - refused_at > rg) refused = 0
+        refused_at = ts
+        refused++
+        if (refused == rn || (refused > rn && ts - said >= rr)) {
+          said = ts
+          print "REFUSED", ts
+          fflush()
+        }
+        next
+      }
+      if ($0 ~ /\([0-9]+ ms\) loaded$/) {
+        refused = 0
         next
       }
 
@@ -232,6 +272,12 @@ if [ "${1:-}" = "--check" ]; then
     exit 0
   fi
   exit 1
+fi
+
+# Same, for key refusals: prints the epoch of each report, exits 0 iff any.
+if [ "${1:-}" = "--check-refusals" ]; then
+  matcher | sed -n 's/^REFUSED //p' | grep .
+  exit
 fi
 
 # Periodic clock for signature C, merged into the journal stream. Line writes
@@ -312,6 +358,19 @@ set +e
 stream | matcher | while read -r kind fire_ts sig; do
   # Every matcher line is proof of life, whether or not it is a detection.
   notify_alive
+  if [ "$kind" = "REFUSED" ]; then
+    age=$(( $(date +%s) - fire_ts ))
+    if [ "$age" -gt "$REFUSED_STALE_SECS" ]; then
+      log "ignoring key refusals at ${fire_ts}: ${age}s old, replayed from the journal"
+    elif curl -sf --max-time 5 -X POST "http://127.0.0.1:8080/spotify/event" \
+      -H 'content-type: application/json' \
+      -d '{"event":"keys_refused","cause":"driftwatch"}' >/dev/null 2>&1; then
+      log "told the orchestrator Spotify is refusing keys (${REFUSED_TRACKS} tracks in a row, at ${fire_ts})"
+    else
+      log "Spotify is refusing keys (at ${fire_ts}) but the orchestrator could not be told"
+    fi
+    continue
+  fi
   [ "$kind" = "FIRE" ] || continue
 
   now="$(date +%s)"

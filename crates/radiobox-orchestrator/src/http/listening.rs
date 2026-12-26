@@ -227,7 +227,8 @@ pub(super) struct SpotifyEventRequest {
 /// break the end-of-listen resume); they are only recorded for the
 /// post-driftwatch auto-resume guard, which tells the orchestrator's own
 /// pauses from user pauses. `restarted` (from the host driftwatch) starts that
-/// auto-resume in the background and returns at once.
+/// auto-resume in the background and returns at once. `keys_refused` (also from
+/// the driftwatch) is announced in the kitchen, likewise in the background.
 pub(super) async fn post_spotify_event(
     State(state): State<Arc<ServerState>>,
     payload: Option<Json<SpotifyEventRequest>>,
@@ -246,6 +247,13 @@ pub(super) async fn post_spotify_event(
         let state = state.clone();
         tokio::spawn(async move {
             crate::spotify::autoresume::run_autoresume(&state, now).await;
+        });
+    }
+    if event == "keys_refused" {
+        // Detached: it may wait out a listen window, and logs its own outcome.
+        let state = state.clone();
+        tokio::spawn(async move {
+            crate::spotify::refusal::announce_refusal(&state).await;
         });
     }
     if event == "playing" {

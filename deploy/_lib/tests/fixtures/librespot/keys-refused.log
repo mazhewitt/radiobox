@@ -1,0 +1,68 @@
+# PROVENANCE
+# REAL: radiobox-librespot journal on the Pi, 2026-12-24 12:20:50-12:28:00 CET,
+#   `journalctl -o short-unix` with the host and unit fields removed.
+#   One track loads, then Spotify refuses the audio key for every later one.
+#   librespot sends no --onevent player event for a refused track.
+1798111252.453276 [2026-12-24T11:20:52Z INFO  librespot_playback::player] Loading <Let's Do It Again!> with Spotify URI <spotify:track:64vAAK7xdFwRvV6S34muzE>
+1798111258.325337 [2026-12-24T11:20:58Z INFO  librespot_playback::player] <Let's Do It Again!> (271095 ms) loaded
+1798111523.618085 [2026-12-24T11:25:23Z INFO  librespot_playback::player] Loading <Danger> with Spotify URI <spotify:track:59796t4NTJIA3AVYlOYaes>
+1798111525.305403 [2026-12-24T11:25:25Z ERROR librespot_core::audio_key] Audio key response timeout
+1798111525.305838 [2026-12-24T11:25:25Z WARN  librespot_playback::player] Unable to load key, continuing without decryption: Operation aborted { audio key response timeout }
+1798111531.842340 [2026-12-24T11:25:31Z ERROR librespot_core::audio_key] error audio key 0 1
+1798111534.618968 [2026-12-24T11:25:34Z ERROR librespot_playback::player] Unable to read audio file: Symphonia Decoder Error: end of stream
+1798111534.774320 [2026-12-24T11:25:34Z INFO  librespot_playback::player] Loading <Raindance (feat. Tems)> with Spotify URI <spotify:track:3oTuTpF1F3A7rEC6RKsMRz>
+1798111534.932862 [2026-12-24T11:25:34Z ERROR librespot_core::audio_key] error audio key 0 1
+1798111534.933293 [2026-12-24T11:25:34Z WARN  librespot_playback::player] Unable to load key, continuing without decryption: Service unavailable { audio key error }
+1798111550.637439 [2026-12-24T11:25:50Z ERROR librespot_playback::player] Unable to read audio file: Symphonia Decoder Error: end of stream
+1798111550.775782 [2026-12-24T11:25:50Z INFO  librespot_playback::player] Loading <Don't Fight the Young> with Spotify URI <spotify:track:0c5rkpUD7WOQtAGX3yCDR6>
+1798111551.083972 [2026-12-24T11:25:51Z ERROR librespot_core::audio_key] error audio key 0 1
+1798111551.084038 [2026-12-24T11:25:51Z WARN  librespot_playback::player] Unable to load key, continuing without decryption: Service unavailable { audio key error }
+1798111561.244244 [2026-12-24T11:26:01Z ERROR librespot_playback::player] Unable to read audio file: Symphonia Decoder Error: end of stream
+1798111561.244426 [2026-12-24T11:26:01Z ERROR librespot_playback::player] Skipping to next track, unable to load track <SpotifyUri("spotify:track:0c5rkpUD7WOQtAGX3yCDR6")>: ()
+1798111561.365415 [2026-12-24T11:26:01Z INFO  librespot_playback::player] Loading <A Couple Minutes> with Spotify URI <spotify:track:312z6PZ8wwREck8613PkJk>
+1798111561.540762 [2026-12-24T11:26:01Z ERROR librespot_core::audio_key] error audio key 0 1
+1798111561.540776 [2026-12-24T11:26:01Z WARN  librespot_playback::player] Unable to load key, continuing without decryption: Service unavailable { audio key error }
+1798111574.284063 [2026-12-24T11:26:14Z ERROR librespot_playback::player] Unable to read audio file: Symphonia Decoder Error: end of stream
+1798111574.284076 [2026-12-24T11:26:14Z ERROR librespot_playback::player] Skipping to next track, unable to load track <SpotifyUri("spotify:track:312z6PZ8wwREck8613PkJk")>: ()
+1798111574.396033 [2026-12-24T11:26:14Z INFO  librespot_playback::player] Loading <Wor Jackie> with Spotify URI <spotify:track:2hx7lGPTvriQLsxCeyTQei>
+1798111574.861227 [2026-12-24T11:26:14Z ERROR librespot_core::audio_key] error audio key 0 1
+1798111574.861561 [2026-12-24T11:26:14Z WARN  librespot_playback::player] Unable to load key, continuing without decryption: Service unavailable { audio key error }
+1798111601.998003 [2026-12-24T11:26:41Z ERROR librespot_playback::player] Unable to read audio file: Symphonia Decoder Error: end of stream
+1798111601.998129 [2026-12-24T11:26:41Z ERROR librespot_playback::player] Skipping to next track, unable to load track <SpotifyUri("spotify:track:2hx7lGPTvriQLsxCeyTQei")>: ()
+1798111602.111921 [2026-12-24T11:26:42Z INFO  librespot_playback::player] Loading <Everybody Scream> with Spotify URI <spotify:track:7tMF8Anyf7oIqQZSxE17do>
+1798111602.288118 [2026-12-24T11:26:42Z ERROR librespot_core::audio_key] error audio key 0 1
+1798111602.288539 [2026-12-24T11:26:42Z WARN  librespot_playback::player] Unable to load key, continuing without decryption: Service unavailable { audio key error }
+1798111619.151675 [2026-12-24T11:26:59Z ERROR librespot_playback::player] Unable to read audio file: Symphonia Decoder Error: end of stream
+1798111619.151751 [2026-12-24T11:26:59Z ERROR librespot_playback::player] Skipping to next track, unable to load track <SpotifyUri("spotify:track:7tMF8Anyf7oIqQZSxE17do")>: ()
+1798111619.573208 [2026-12-24T11:26:59Z INFO  librespot_playback::player] Loading <Problems (feat. Cristale)> with Spotify URI <spotify:track:6l5jvznqg15RqMFornAL4g>
+1798111621.340375 [2026-12-24T11:27:01Z ERROR librespot_core::audio_key] Audio key response timeout
+1798111621.340384 [2026-12-24T11:27:01Z WARN  librespot_playback::player] Unable to load key, continuing without decryption: Operation aborted { audio key response timeout }
+1798111627.918936 [2026-12-24T11:27:07Z ERROR librespot_core::audio_key] error audio key 0 1
+1798111631.792855 [2026-12-24T11:27:11Z ERROR librespot_playback::player] Unable to read audio file: Symphonia Decoder Error: end of stream
+1798111631.792944 [2026-12-24T11:27:11Z ERROR librespot_playback::player] Skipping to next track, unable to load track <SpotifyUri("spotify:track:6l5jvznqg15RqMFornAL4g")>: ()
+1798111631.908467 [2026-12-24T11:27:11Z INFO  librespot_playback::player] Loading <To The Sandals> with Spotify URI <spotify:track:0o1TOuRqbAP2RspbKZmq7P>
+1798111633.563799 [2026-12-24T11:27:13Z ERROR librespot_core::audio_key] Audio key response timeout
+1798111633.563807 [2026-12-24T11:27:13Z WARN  librespot_playback::player] Unable to load key, continuing without decryption: Operation aborted { audio key response timeout }
+1798111640.752231 [2026-12-24T11:27:20Z ERROR librespot_core::audio_key] error audio key 0 1
+1798111641.718145 [2026-12-24T11:27:21Z WARN  librespot_connect::state::context] couldn't load context info because: context is not available. type: Default
+1798111641.718153 [2026-12-24T11:27:21Z WARN  librespot_connect::state::context] couldn't load context info because: context is not available. type: Default
+1798111641.901535 [2026-12-24T11:27:21Z WARN  librespot_connect::spirc] Failed to resolve index by Some(Uri("")), using fallback index: None (Error: could not find track None in context of 74)
+1798111642.137019 [2026-12-24T11:27:22Z INFO  librespot_playback::player] Loading <How Did You Save Me - from Maxton Hall> with Spotify URI <spotify:track:7moeXg3AnDh87iX6iWZaWx>
+1798111642.301458 [2026-12-24T11:27:22Z WARN  librespot_connect::spirc] Failed to resolve index by Some(Uri("")), using fallback index: None (Error: could not find track None in context of 74)
+1798111642.443177 [2026-12-24T11:27:22Z INFO  librespot_playback::player] Loading <How Did You Save Me - from Maxton Hall> with Spotify URI <spotify:track:7moeXg3AnDh87iX6iWZaWx>
+1798111643.831877 [2026-12-24T11:27:23Z ERROR librespot_core::audio_key] Audio key response timeout
+1798111643.831887 [2026-12-24T11:27:23Z WARN  librespot_playback::player] Unable to load key, continuing without decryption: Operation aborted { audio key response timeout }
+1798111644.121206 [2026-12-24T11:27:24Z ERROR librespot_core::audio_key] Audio key response timeout
+1798111644.121486 [2026-12-24T11:27:24Z WARN  librespot_playback::player] Unable to load key, continuing without decryption: Operation aborted { audio key response timeout }
+1798111652.694741 [2026-12-24T11:27:32Z ERROR librespot_core::audio_key] error audio key 0 1
+1798111652.694753 [2026-12-24T11:27:32Z ERROR librespot_core::audio_key] error audio key 0 1
+1798111660.540850 [2026-12-24T11:27:40Z ERROR librespot_playback::player] Unable to read audio file: Symphonia Decoder Error: end of stream
+1798111668.755195 [2026-12-24T11:27:48Z ERROR librespot_playback::player] Unable to read audio file: Symphonia Decoder Error: end of stream
+1798111669.174573 [2026-12-24T11:27:49Z ERROR librespot_playback::player] Unable to read audio file: Symphonia Decoder Error: end of stream
+1798111669.174660 [2026-12-24T11:27:49Z ERROR librespot_playback::player] Skipping to next track, unable to load track <SpotifyUri("spotify:track:7moeXg3AnDh87iX6iWZaWx")>: ()
+1798111669.285133 [2026-12-24T11:27:49Z INFO  librespot_playback::player] Loading <HER> with Spotify URI <spotify:track:1l8Z68Ux99cXg4znuiOzQk>
+1798111669.478245 [2026-12-24T11:27:49Z ERROR librespot_core::audio_key] error audio key 0 1
+1798111669.478253 [2026-12-24T11:27:49Z WARN  librespot_playback::player] Unable to load key, continuing without decryption: Service unavailable { audio key error }
+1798111679.719833 [2026-12-24T11:27:59Z ERROR librespot_playback::player] Unable to read audio file: Symphonia Decoder Error: end of stream
+1798111679.720469 [2026-12-24T11:27:59Z ERROR librespot_playback::player] Skipping to next track, unable to load track <SpotifyUri("spotify:track:1l8Z68Ux99cXg4znuiOzQk")>: ()
+1798111679.854476 [2026-12-24T11:27:59Z INFO  librespot_playback::player] Loading <HETZAAA> with Spotify URI <spotify:track:1t3c79EfIA9KOZGT4ebciR>

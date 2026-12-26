@@ -205,7 +205,7 @@ async fn guard(
 
 /// A voice turn owns the listen window: poll until it closes, at most
 /// [`LISTEN_WINDOW_DEFER_MAX`]. `Err` when it is still open past that.
-async fn defer_for_listen_window(state: &Arc<ServerState>) -> Result<(), &'static str> {
+pub(super) async fn defer_for_listen_window(state: &Arc<ServerState>) -> Result<(), &'static str> {
     let defer_until = Instant::now() + LISTEN_WINDOW_DEFER_MAX;
     let poll = Duration::from_millis(state.config.reclaim_poll_interval_ms);
     while state.conversation.current().await.is_some() {

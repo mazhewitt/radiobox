@@ -271,6 +271,95 @@ class DriftwatchMatcherTests(unittest.TestCase):
         )
 
 
+KEY_REFUSED = (
+    "[t WARN  librespot_playback::player] Unable to load key, continuing "
+    "without decryption: Service unavailable { audio key error }"
+)
+TRACK_LOADED = "[t INFO  librespot_playback::player] <A Song> (1000 ms) loaded"
+
+
+def refusals(stream: str | Path) -> list[int]:
+    """Epochs at which the matcher reports Spotify refusing audio keys."""
+    text = stream.read_text() if isinstance(stream, Path) else stream
+    result = subprocess.run(
+        ["bash", str(DRIFTWATCH_SCRIPT), "--check-refusals"],
+        input=text,
+        capture_output=True,
+        text=True,
+        env={"PATH": "/usr/bin:/bin", **CHECK_ENV},
+        timeout=30,
+    )
+    if result.returncode not in (0, 1) or result.stderr:
+        raise AssertionError(f"--check-refusals failed: {result}")
+    epochs = [int(line) for line in result.stdout.split()]
+    if bool(epochs) != (result.returncode == 0):
+        raise AssertionError(f"exit code disagrees with output: {result}")
+    return epochs
+
+
+def journal(*events: tuple[int, str]) -> str:
+    return "".join(f"{1798111000 + at}.000000 {line}\n" for at, line in events)
+
+
+class DriftwatchKeyRefusalMatcherTests(unittest.TestCase):
+    """Spotify refusing audio keys on a healthy session (2026-12-24 outage).
+
+    Every track is skipped in silence. A restart did not cure it, so this must
+    be reported separately from the drift signatures, which restart librespot.
+    """
+
+    # spec-pending (link on archive of announce-spotify-key-refusals): spotify-connect-drift-recovery/every-track-is-refused
+    def test_reports_the_2026_12_24_outage_once_at_the_third_refused_track(self):
+        self.assertEqual(refusals(FIXTURES / "keys-refused.log"), [1798111551])
+
+    def test_the_outage_is_not_a_drift_signature(self):
+        self.assertEqual(run_check(FIXTURES / "keys-refused.log").returncode, 1)
+
+    # spec-pending (link on archive of announce-spotify-key-refusals): spotify-connect-drift-recovery/one-track-is-refused-among-tracks-that-load
+    def test_one_refused_track_among_tracks_that_load_is_not_reported(self):
+        self.assertEqual(refusals(FIXTURES / "one-key-refused-while-playing.log"), [])
+
+    def test_an_unplayable_track_is_not_a_refusal(self):
+        self.assertEqual(refusals(FIXTURES / "unavailable-track-skip.log"), [])
+
+    def test_a_loaded_track_resets_the_count(self):
+        stream = journal(
+            (0, KEY_REFUSED), (10, KEY_REFUSED), (20, TRACK_LOADED),
+            (30, KEY_REFUSED), (40, KEY_REFUSED),
+        )
+        self.assertEqual(refusals(stream), [])
+
+    def test_refusals_far_apart_are_not_an_outage(self):
+        stream = journal((0, KEY_REFUSED), (600, KEY_REFUSED), (1200, KEY_REFUSED))
+        self.assertEqual(refusals(stream), [])
+
+    def test_reports_again_after_a_track_has_loaded(self):
+        stream = journal(
+            *[(at, KEY_REFUSED) for at in (0, 10, 20, 30)],
+            (40, TRACK_LOADED),
+            *[(at, KEY_REFUSED) for at in (50, 60, 70, 80)],
+        )
+        self.assertEqual(refusals(stream), [1798111020, 1798111070])
+
+    # spec-pending (link on archive of announce-spotify-key-refusals): spotify-connect-drift-recovery/a-long-outage
+    def test_a_long_outage_is_reported_every_ten_minutes(self):
+        # On 2026-12-24 refusals ran 12:25-12:53 without a pause; somebody
+        # asking for music at 12:50 had not heard the 12:25 announcement.
+        stream = journal(*[(at, KEY_REFUSED) for at in range(0, 1500, 20)])
+        self.assertEqual(
+            refusals(stream), [1798111040, 1798111640, 1798112240]
+        )
+
+    def test_reports_again_when_playback_is_retried_after_a_pause(self):
+        # Same outage, but somebody asked again ten minutes later: they need
+        # telling too, or they get the silence this exists to explain.
+        stream = journal(
+            *[(at, KEY_REFUSED) for at in (0, 10, 20, 30)],
+            *[(at, KEY_REFUSED) for at in (630, 640, 650, 660)],
+        )
+        self.assertEqual(refusals(stream), [1798111020, 1798111650])
+
+
 def _write_exec(path: Path, body: str) -> None:
     path.write_text(body)
     path.chmod(0o755)
@@ -642,6 +731,48 @@ class DriftwatchNotifiesOrchestratorTests(_LiveWatcherHarness):
             (tmp / "curl.log").exists(),
             "watcher notified the orchestrator after a FAILED restart",
         )
+
+
+class DriftwatchReportsKeyRefusalsTests(_LiveWatcherHarness):
+    """The live path for refusals: tell the orchestrator, never restart."""
+
+    def _run(self, age_secs: int, until: str) -> tuple[Path, str]:
+        lines = "".join(
+            f"printf '%s.000000 pi radiobox-librespot[1]: {KEY_REFUSED}\\n' "
+            f'"$(( $(date +%s) - {age_secs} ))"\n'
+            for _ in range(3)
+        )
+        tmp, env = self._sandbox(journal=f"#!/bin/sh\n{lines}sleep 600\n")
+        env["BASH_FUNC_curl%%"] = (
+            f'() {{ printf \'%s\\n\' "$@" >> {tmp / "curl.log"}; }}'
+        )
+        proc = self._start_watcher(tmp, env)
+        out = tmp / "watcher.out"
+        self._wait_for(
+            lambda: until in out.read_text() or proc.poll() is not None,
+            self.RESTART_DEADLINE_SECS,
+        )
+        self._kill_watcher(proc)
+        log = out.read_text()
+        self.assertIn(until, log)
+        self.assertFalse(
+            (tmp / "systemctl.log").exists(), f"refusals restarted librespot:\n{log}"
+        )
+        return tmp, log
+
+    # spec-pending (link on archive of announce-spotify-key-refusals): spotify-connect-drift-recovery/every-track-is-refused
+    def test_posts_keys_refused_and_does_not_restart(self):
+        tmp, _ = self._run(0, "told the orchestrator Spotify is refusing keys")
+        argv = (tmp / "curl.log").read_text().splitlines()
+        self.assertIn("http://127.0.0.1:8080/spotify/event", argv)
+        self.assertEqual(argv[argv.index("--max-time") + 1], "5")
+        self.assertIn('{"event":"keys_refused","cause":"driftwatch"}', argv)
+
+    # spec-pending (link on archive of announce-spotify-key-refusals): spotify-connect-drift-recovery/the-watcher-restarts-during-a-deploy
+    def test_does_not_announce_refusals_replayed_from_the_past(self):
+        # A deploy restarts the watcher, which replays minutes of journal.
+        tmp, _ = self._run(200, "ignoring key refusals")
+        self.assertFalse((tmp / "curl.log").exists())
 
 
 class DriftwatchWatchdogTests(_LiveWatcherHarness):

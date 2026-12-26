@@ -779,10 +779,11 @@ impl ServerState {
         if !enabled {
             return false;
         }
-        let playing = matches!(
-            self.conversation.intent().await,
-            crate::conversation::PlaybackIntent::Playing
-        );
+        let playing = !crate::spotify::refusal::announcing()
+            && matches!(
+                self.conversation.intent().await,
+                crate::conversation::PlaybackIntent::Playing
+            );
         let skip_secs = self.warmup_skip_secs.load(Ordering::Relaxed);
         let last_signal = self.warmup_last_signal.lock().ok().and_then(|g| *g);
         warmup_should_lead_in(enabled, skip_secs, playing, last_signal, Instant::now())

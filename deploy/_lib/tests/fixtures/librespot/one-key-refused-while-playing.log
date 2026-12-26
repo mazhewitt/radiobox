@@ -1,0 +1,15 @@
+# PROVENANCE
+# REAL: radiobox-librespot journal on the Pi, 2026-12-24 13:21:16-13:30:43 CET
+#   (host and unit fields removed; key, load and loaded lines only).
+#   Playback recovering: one track is refused between tracks that load.
+1798114876.746388 [2026-12-24T12:21:16Z INFO  librespot_playback::player] Loading <All I Want for Christmas Is You> with Spotify URI <spotify:track:0bYg9bo50gSsH3LtXe2SQn>
+1798114876.894153 [2026-12-24T12:21:16Z INFO  librespot_playback::player] Loading <Brown Sugar - Remastered 2009> with Spotify URI <spotify:track:61UuPxxYUvacEH6SHIK3sU>
+1798114878.611725 [2026-12-24T12:21:18Z INFO  librespot_playback::player] <All I Want for Christmas Is You> (241562 ms) loaded
+1798114878.620674 [2026-12-24T12:21:18Z ERROR librespot_core::audio_key] Audio key response timeout
+1798114878.620679 [2026-12-24T12:21:18Z WARN  librespot_playback::player] Unable to load key, continuing without decryption: Operation aborted { audio key response timeout }
+1798114896.021961 [2026-12-24T12:21:36Z INFO  librespot_playback::player] Loading <Sway - 2009 Mix> with Spotify URI <spotify:track:1ZS5HBMAmZk3gjFcedts66>
+1798114898.141072 [2026-12-24T12:21:38Z INFO  librespot_playback::player] <Sway - 2009 Mix> (232533 ms) loaded
+1798115100.903427 [2026-12-24T12:25:00Z INFO  librespot_playback::player] Loading <Wild Horses - 2009 Mix> with Spotify URI <spotify:track:52dm9op3rbfAkc1LGXgipW>
+1798115101.802178 [2026-12-24T12:25:01Z INFO  librespot_playback::player] <Wild Horses - 2009 Mix> (341773 ms) loaded
+1798115442.684152 [2026-12-24T12:30:42Z INFO  librespot_playback::player] Loading <Can't You Hear Me Knocking - 2009 Mix> with Spotify URI <spotify:track:1hIQPCM3oWXrpnXmgTDaKG>
+1798115443.967833 [2026-12-24T12:30:43Z INFO  librespot_playback::player] <Can't You Hear Me Knocking - 2009 Mix> (436000 ms) loaded

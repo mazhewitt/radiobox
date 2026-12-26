@@ -30,6 +30,7 @@ pub mod autoresume;
 mod episodes;
 mod http_client;
 mod playback;
+pub mod refusal;
 mod search;
 #[cfg(test)]
 mod tests_common;
